@@ -12,6 +12,22 @@ uv run uvicorn wechat_ops.main:app --reload
 
 访问 `http://127.0.0.1:8000/healthz` 检查应用、PostgreSQL、Redis 和 MinIO。
 
+宿主机直接运行 API 时，Redis 使用宿主机地址：
+
+```dotenv
+REDIS_URL=redis://localhost:6379/0
+```
+
+通过 Docker Compose 运行时，API 容器使用 Compose 内部服务地址。`REDIS_URL_INTERNAL` 可配置用户名、密码和数据库编号，默认值只指向容器网络内的 Redis：
+
+```dotenv
+REDIS_URL_INTERNAL=redis://redis:6379/0
+# 认证示例，不要把示例密码当作真实密码：
+# REDIS_URL_INTERNAL=redis://default:示例密码@redis:6379/7
+```
+
+不要给 Compose 中的 API 配置 `redis://localhost:6379/0`，除非 Redis 与 API 运行在同一个容器内；当前部署中 `localhost` 指向 API 容器自身。
+
 ## Docker Compose
 
 ```powershell

@@ -63,7 +63,7 @@ services:
       ENVIRONMENT: ${ENVIRONMENT:-development}
       SESSION_SECRET: ${SESSION_SECRET:-dev-only-change-me-session-secret-at-least-32-chars}
       DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-wechat_ops}:${POSTGRES_PASSWORD:-wechat_ops_dev}@postgres:5432/${POSTGRES_DB:-wechat_ops}
-      REDIS_URL: redis://redis:6379/0
+      REDIS_URL: ${REDIS_URL_INTERNAL:-redis://redis:6379/0}
       MINIO_ENDPOINT: http://minio:9000
       MINIO_ACCESS_KEY: ${MINIO_ROOT_USER:-wechat_ops}
       MINIO_SECRET_KEY: ${MINIO_ROOT_PASSWORD:-wechat_ops_minio_dev}
