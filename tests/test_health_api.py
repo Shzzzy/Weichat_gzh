@@ -4,7 +4,7 @@ from typing import Literal
 import httpx
 
 from wechat_ops.config import Settings
-from wechat_ops.health import DependencyStatus, HealthReport
+from wechat_ops.health import DependencyStatus, HealthReport, HealthService, MinioProbe
 from wechat_ops.main import create_app
 
 
@@ -14,6 +14,11 @@ class StubHealthService:
 
     async def check(self) -> HealthReport:
         return self.report
+
+
+class HealthyProbe:
+    async def check(self) -> None:
+        return None
 
 
 def _report(status: Literal["ok", "degraded"]) -> HealthReport:
@@ -68,3 +73,33 @@ async def test_healthz_returns_503_when_dependency_is_unavailable(
         "status": "error",
         "detail": "check failed",
     }
+
+
+async def test_healthz_returns_503_when_minio_is_not_ready(
+    test_settings: Settings,
+) -> None:
+    requested_urls: list[str] = []
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        requested_urls.append(str(request.url))
+        return httpx.Response(503, request=request)
+
+    http_client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+    health_service = HealthService(
+        {
+            "app": HealthyProbe(),
+            "postgres": HealthyProbe(),
+            "redis": HealthyProbe(),
+            "minio": MinioProbe(http_client, "http://minio:9000", 1.0),
+        }
+    )
+    app = create_app(settings=test_settings, health_service=health_service)
+
+    transport = httpx.ASGITransport(app=app)
+    async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+        response = await client.get("/healthz")
+    await http_client.aclose()
+
+    assert response.status_code == 503
+    assert response.json()["checks"]["minio"]["status"] == "error"
+    assert requested_urls == ["http://minio:9000/minio/health/ready"]

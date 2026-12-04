@@ -7,6 +7,9 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 
 WORKDIR /app
 
+RUN groupadd --system --gid 10001 appuser \
+    && useradd --system --uid 10001 --gid appuser --home-dir /app --shell /usr/sbin/nologin appuser
+
 COPY requirements.lock.txt ./
 
 ARG PIP_INDEX_URL=https://mirrors.aliyun.com/pypi/simple
@@ -18,7 +21,13 @@ RUN --mount=type=cache,target=/root/.cache/pip \
         --retries 20 \
         -r requirements.lock.txt
 
-COPY src ./src
+COPY --chown=appuser:appuser src ./src
+
+RUN chown appuser:appuser /app \
+    && find /app/src -type d -exec chmod 755 {} + \
+    && find /app/src -type f -exec chmod 644 {} +
+
+USER appuser
 
 EXPOSE 8000
 

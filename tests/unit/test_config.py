@@ -1,3 +1,5 @@
+import pytest
+
 from wechat_ops.config import Settings
 
 
@@ -8,7 +10,7 @@ def test_settings_load_infrastructure_values_from_environment(monkeypatch) -> No
         "DATABASE_URL",
         "postgresql+psycopg://app:secret@db.example:5432/wechat_ops",
     )
-    monkeypatch.setenv("REDIS_URL", "redis://redis.example:6379/2")
+    monkeypatch.setenv("REDIS_URL", "redis://default:redis-secret@redis.example:6379/2")
     monkeypatch.setenv("MINIO_ENDPOINT", "https://objects.example")
     monkeypatch.setenv("MINIO_ACCESS_KEY", "access")
     monkeypatch.setenv("MINIO_SECRET_KEY", "secret")
@@ -17,8 +19,14 @@ def test_settings_load_infrastructure_values_from_environment(monkeypatch) -> No
     settings = Settings(_env_file=None)
 
     assert settings.environment == "test"
-    assert str(settings.database_url) == "postgresql+psycopg://app:secret@db.example:5432/wechat_ops"
-    assert str(settings.redis_url) == "redis://redis.example:6379/2"
+    assert (
+        settings.database_url.get_secret_value()
+        == "postgresql+psycopg://app:secret@db.example:5432/wechat_ops"
+    )
+    assert (
+        settings.redis_url.get_secret_value()
+        == "redis://default:redis-secret@redis.example:6379/2"
+    )
     assert str(settings.minio_endpoint) == "https://objects.example/"
     assert settings.minio_access_key.get_secret_value() == "access"
     assert settings.minio_secret_key.get_secret_value() == "secret"
@@ -34,3 +42,42 @@ def test_settings_rejects_short_session_secret(monkeypatch) -> None:
         assert "session_secret" in str(exc).lower()
     else:
         raise AssertionError("短会话密钥应被拒绝")
+
+
+def test_production_rejects_default_session_secret(monkeypatch) -> None:
+    monkeypatch.setenv("ENVIRONMENT", "production")
+    monkeypatch.setenv(
+        "SESSION_SECRET",
+        "dev-only-change-me-session-secret-at-least-32-chars",
+    )
+
+    with pytest.raises(ValueError, match="session_secret"):
+        Settings(_env_file=None)
+
+
+def test_production_rejects_default_database_credentials(monkeypatch) -> None:
+    monkeypatch.setenv("ENVIRONMENT", "production")
+    monkeypatch.setenv("SESSION_SECRET", "production-session-secret-at-least-32-chars")
+    monkeypatch.setenv(
+        "DATABASE_URL",
+        "postgresql+psycopg://wechat_ops:wechat_ops_dev@localhost:5432/wechat_ops",
+    )
+    monkeypatch.setenv("MINIO_ACCESS_KEY", "production-access")
+    monkeypatch.setenv("MINIO_SECRET_KEY", "production-minio-secret")
+
+    with pytest.raises(ValueError, match="database_url"):
+        Settings(_env_file=None)
+
+
+def test_production_rejects_default_minio_credentials(monkeypatch) -> None:
+    monkeypatch.setenv("ENVIRONMENT", "production")
+    monkeypatch.setenv("SESSION_SECRET", "production-session-secret-at-least-32-chars")
+    monkeypatch.setenv(
+        "DATABASE_URL",
+        "postgresql+psycopg://production:strong-secret@db.example:5432/wechat_ops",
+    )
+    monkeypatch.setenv("MINIO_ACCESS_KEY", "wechat_ops")
+    monkeypatch.setenv("MINIO_SECRET_KEY", "wechat_ops_minio_dev")
+
+    with pytest.raises(ValueError, match="minio_secret_key"):
+        Settings(_env_file=None)

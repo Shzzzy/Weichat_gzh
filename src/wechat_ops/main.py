@@ -34,12 +34,12 @@ class AppResources:
 
 def _build_resources(settings: Settings) -> AppResources:
     engine = create_async_engine(
-        settings.database_url,
+        settings.database_url.get_secret_value(),
         pool_pre_ping=True,
         connect_args={"connect_timeout": int(settings.healthcheck_timeout_seconds)},
     )
     redis = Redis.from_url(
-        settings.redis_url,
+        settings.redis_url.get_secret_value(),
         socket_connect_timeout=settings.healthcheck_timeout_seconds,
         socket_timeout=settings.healthcheck_timeout_seconds,
         decode_responses=True,

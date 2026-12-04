@@ -1,6 +1,8 @@
 import asyncio
 from typing import Any
 
+import pytest
+
 from wechat_ops.health import HealthService
 
 
@@ -20,6 +22,11 @@ class FailingProbe:
 class SlowProbe:
     async def check(self) -> None:
         await asyncio.sleep(0.1)
+
+
+class CancellingProbe:
+    async def check(self) -> None:
+        raise asyncio.CancelledError
 
 
 def _healthy_probes() -> dict[str, Any]:
@@ -62,3 +69,11 @@ async def test_health_service_times_out_slow_dependency() -> None:
         "status": "error",
         "detail": "check failed",
     }
+
+
+async def test_health_service_propagates_cancellation() -> None:
+    probes = _healthy_probes()
+    probes["redis"] = CancellingProbe()
+
+    with pytest.raises(asyncio.CancelledError):
+        await HealthService(probes).check()

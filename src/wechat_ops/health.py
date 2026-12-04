@@ -62,7 +62,7 @@ class HealthService:
                 self._probes[name].check(),
                 timeout=self._timeout_seconds,
             )
-        except BaseException as exc:
+        except Exception as exc:
             logger.warning(
                 "依赖健康检查失败: dependency=%s error=%s",
                 name,
@@ -103,7 +103,7 @@ class MinioProbe:
         timeout_seconds: float,
     ) -> None:
         self._client = client
-        self._health_url = f"{endpoint.rstrip('/')}/minio/health/live"
+        self._health_url = f"{endpoint.rstrip('/')}/minio/health/ready"
         self._timeout_seconds = timeout_seconds
 
     async def check(self) -> None:
