@@ -3,6 +3,15 @@ import pytest
 from wechat_ops.config import Settings
 
 
+def test_development_database_default_uses_ipv4_loopback() -> None:
+    settings = Settings(_env_file=None)
+
+    assert (
+        settings.database_url.get_secret_value()
+        == "postgresql+psycopg://wechat_ops:wechat_ops_dev@127.0.0.1:5432/wechat_ops"
+    )
+
+
 def test_settings_load_infrastructure_values_from_environment(monkeypatch) -> None:
     monkeypatch.setenv("ENVIRONMENT", "test")
     monkeypatch.setenv("SESSION_SECRET", "environment-session-secret-at-least-32")

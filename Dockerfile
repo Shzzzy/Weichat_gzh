@@ -22,10 +22,13 @@ RUN --mount=type=cache,target=/root/.cache/pip \
         -r requirements.lock.txt
 
 COPY --chown=appuser:appuser src ./src
+COPY --chown=appuser:appuser alembic.ini ./
+COPY --chown=appuser:appuser alembic ./alembic
 
 RUN chown appuser:appuser /app \
-    && find /app/src -type d -exec chmod 755 {} + \
-    && find /app/src -type f -exec chmod 644 {} +
+    && find /app/src /app/alembic -type d -exec chmod 755 {} + \
+    && find /app/src /app/alembic -type f -exec chmod 644 {} + \
+    && chmod 644 /app/alembic.ini
 
 USER appuser
 

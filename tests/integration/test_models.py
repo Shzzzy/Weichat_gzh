@@ -1,0 +1,326 @@
+from datetime import UTC, datetime
+from uuid import uuid4
+
+import pytest
+from sqlalchemy import delete, inspect, select
+from sqlalchemy.exc import DBAPIError, IntegrityError
+
+from wechat_ops.domain.statuses import (
+    AuditStatus,
+    ProductionStatus,
+    PublicationStatus,
+)
+from wechat_ops.models.account import AccountProfile
+from wechat_ops.models.article import Article, ArticleVersion
+from wechat_ops.models.audit import AuditEvent
+from wechat_ops.models.quality import QualityReport
+from wechat_ops.models.review import Review
+from wechat_ops.models.source import SourceDocument
+
+HASH_A = "a" * 64
+HASH_B = "b" * 64
+
+
+async def _create_article_with_version(
+    session,
+    version_no: int = 1,
+) -> tuple[Article, ArticleVersion]:
+    account = AccountProfile(name=f"宠物行为研究所-{uuid4()}")
+    session.add(account)
+    await session.flush()
+
+    article = Article(account_id=account.id)
+    session.add(article)
+    await session.flush()
+
+    version = ArticleVersion(
+        article_id=article.id,
+        version_no=version_no,
+        title="猫为什么踩奶",
+        summary="行为解释",
+        markdown_body="# 正文",
+        rendered_html="<h1>正文</h1>",
+        disclosure="",
+        snapshot_hash=HASH_A,
+        render_hash=HASH_B,
+        renderer_version="renderer-v1",
+        production_status=ProductionStatus.GENERATED,
+        audit_status=AuditStatus.NOT_SUBMITTED,
+        publication_status=PublicationStatus.NOT_ENTERED,
+        created_by="test",
+    )
+    session.add(version)
+    await session.flush()
+    article.current_version_id = version.id
+    await session.flush()
+    return article, version
+
+
+async def test_article_current_version_must_belong_to_same_article(db_session) -> None:
+    account = AccountProfile(name=f"宠物行为研究所-{uuid4()}")
+    db_session.add(account)
+    await db_session.flush()
+    article_one = Article(account_id=account.id)
+    article_two = Article(account_id=account.id)
+    db_session.add_all([article_one, article_two])
+    await db_session.flush()
+    version = ArticleVersion(
+        article_id=article_one.id,
+        version_no=1,
+        title="标题",
+        summary="摘要",
+        markdown_body="# 正文",
+        rendered_html="<h1>正文</h1>",
+        disclosure="",
+        snapshot_hash="1" * 64,
+        render_hash="2" * 64,
+        renderer_version="v1",
+        production_status=ProductionStatus.GENERATED,
+        audit_status=AuditStatus.NOT_SUBMITTED,
+        publication_status=PublicationStatus.NOT_ENTERED,
+        created_by="test",
+    )
+    db_session.add(version)
+    await db_session.flush()
+    article_two.current_version_id = version.id
+
+    with pytest.raises(IntegrityError):
+        async with db_session.begin_nested():
+            await db_session.flush()
+
+
+async def test_article_version_number_is_unique_per_article(db_session) -> None:
+    article, _ = await _create_article_with_version(db_session)
+    duplicate = ArticleVersion(
+        article_id=article.id,
+        version_no=1,
+        title="重复版本",
+        summary="",
+        markdown_body="正文",
+        rendered_html="<p>正文</p>",
+        disclosure="",
+        snapshot_hash="3" * 64,
+        render_hash="4" * 64,
+        renderer_version="v1",
+        production_status=ProductionStatus.GENERATED,
+        audit_status=AuditStatus.NOT_SUBMITTED,
+        publication_status=PublicationStatus.NOT_ENTERED,
+        created_by="test",
+    )
+    db_session.add(duplicate)
+
+    with pytest.raises(IntegrityError):
+        async with db_session.begin_nested():
+            await db_session.flush()
+
+
+async def test_parent_version_must_belong_to_same_article(db_session) -> None:
+    article, version = await _create_article_with_version(db_session)
+    other_article = Article(account_id=article.account_id)
+    db_session.add(other_article)
+    await db_session.flush()
+    invalid_child = ArticleVersion(
+        article_id=other_article.id,
+        version_no=1,
+        parent_version_id=version.id,
+        title="跨文章父版本",
+        summary="",
+        markdown_body="正文",
+        rendered_html="<p>正文</p>",
+        disclosure="",
+        snapshot_hash="6" * 64,
+        render_hash="7" * 64,
+        renderer_version="v1",
+        production_status=ProductionStatus.GENERATED,
+        audit_status=AuditStatus.NOT_SUBMITTED,
+        publication_status=PublicationStatus.NOT_ENTERED,
+        created_by="test",
+    )
+    db_session.add(invalid_child)
+
+    with pytest.raises(IntegrityError):
+        async with db_session.begin_nested():
+            await db_session.flush()
+
+
+async def test_article_version_content_is_immutable(db_session) -> None:
+    _, version = await _create_article_with_version(db_session)
+    version.title = "尝试修改"
+
+    with pytest.raises(DBAPIError, match="article version content is immutable"):
+        async with db_session.begin_nested():
+            await db_session.flush()
+
+
+async def test_article_version_status_update_allows_only_declared_transition(
+    db_session,
+) -> None:
+    _, version = await _create_article_with_version(db_session)
+    version.audit_status = AuditStatus.APPROVED
+
+    with pytest.raises(DBAPIError, match="invalid audit_status transition"):
+        async with db_session.begin_nested():
+            await db_session.flush()
+
+
+async def test_new_article_version_cannot_start_approved(db_session) -> None:
+    account = AccountProfile(name=f"宠物行为研究所-{uuid4()}")
+    db_session.add(account)
+    await db_session.flush()
+    article = Article(account_id=account.id)
+    db_session.add(article)
+    await db_session.flush()
+    invalid_version = ArticleVersion(
+        article_id=article.id,
+        version_no=1,
+        title="非法初始审核状态",
+        summary="",
+        markdown_body="正文",
+        rendered_html="<p>正文</p>",
+        disclosure="",
+        snapshot_hash="8" * 64,
+        render_hash="9" * 64,
+        renderer_version="v1",
+        production_status=ProductionStatus.GENERATED,
+        audit_status=AuditStatus.APPROVED,
+        publication_status=PublicationStatus.NOT_ENTERED,
+        created_by="test",
+    )
+    db_session.add(invalid_version)
+
+    with pytest.raises(
+        DBAPIError,
+        match="article version initial audit_status must be not_submitted",
+    ):
+        async with db_session.begin_nested():
+            await db_session.flush()
+
+
+async def test_article_version_allows_valid_status_transition(db_session) -> None:
+    _, version = await _create_article_with_version(db_session)
+    version.audit_status = AuditStatus.PENDING_REVIEW
+    version.publication_status = PublicationStatus.SCHEDULED
+    await db_session.flush()
+
+    assert version.audit_status is AuditStatus.PENDING_REVIEW
+    assert version.publication_status is PublicationStatus.SCHEDULED
+
+
+async def test_article_version_cannot_be_deleted(db_session) -> None:
+    _, version = await _create_article_with_version(db_session)
+
+    with pytest.raises(DBAPIError, match="article version history is append-only"):
+        async with db_session.begin_nested():
+            await db_session.execute(
+                delete(ArticleVersion).where(ArticleVersion.id == version.id)
+            )
+
+
+async def test_source_snapshot_is_immutable(db_session) -> None:
+    article, _ = await _create_article_with_version(db_session)
+    source = SourceDocument(
+        article_id=article.id,
+        title="原始来源",
+        publisher="测试机构",
+        source_url="https://example.com/source",
+        canonical_url="https://example.com/source",
+        published_at=datetime.now(UTC),
+        fetched_at=datetime.now(UTC),
+        source_tier="professional",
+        raw_text="原始文本",
+        content_hash="5" * 64,
+    )
+    db_session.add(source)
+    await db_session.flush()
+    source.raw_text = "修改后的文本"
+
+    with pytest.raises(DBAPIError, match="source snapshot is immutable"):
+        async with db_session.begin_nested():
+            await db_session.flush()
+
+
+async def test_quality_report_history_cannot_be_deleted(db_session) -> None:
+    _, version = await _create_article_with_version(db_session)
+    report = QualityReport(
+        article_version_id=version.id,
+        run_no=1,
+        snapshot_hash=HASH_A,
+        status="passed",
+        rule_version="qa-v1",
+        summary="通过",
+        started_at=datetime.now(UTC),
+        completed_at=datetime.now(UTC),
+    )
+    db_session.add(report)
+    await db_session.flush()
+
+    with pytest.raises(DBAPIError, match="quality report history is append-only"):
+        async with db_session.begin_nested():
+            await db_session.execute(
+                delete(QualityReport).where(QualityReport.id == report.id)
+            )
+
+
+async def test_review_history_cannot_be_deleted(db_session) -> None:
+    _, version = await _create_article_with_version(db_session)
+    review = Review(
+        article_version_id=version.id,
+        snapshot_hash=HASH_A,
+        decision="approved",
+        reviewer="测试审核人",
+    )
+    db_session.add(review)
+    await db_session.flush()
+
+    with pytest.raises(DBAPIError, match="review history is append-only"):
+        async with db_session.begin_nested():
+            await db_session.execute(delete(Review).where(Review.id == review.id))
+
+
+async def test_audit_history_cannot_be_deleted(db_session) -> None:
+    _, version = await _create_article_with_version(db_session)
+    audit = AuditEvent(
+        actor="测试审核人",
+        entity_type="article_version",
+        entity_id=version.id,
+        action="approved",
+        details={},
+    )
+    db_session.add(audit)
+    await db_session.flush()
+
+    with pytest.raises(DBAPIError, match="audit history is append-only"):
+        async with db_session.begin_nested():
+            await db_session.execute(delete(AuditEvent).where(AuditEvent.id == audit.id))
+
+
+async def test_foreign_keys_never_use_cascade_delete(db_session) -> None:
+    connection = await db_session.connection()
+
+    def collect_foreign_keys(sync_connection):
+        inspector = inspect(sync_connection)
+        return {
+            table_name: inspector.get_foreign_keys(table_name)
+            for table_name in inspector.get_table_names()
+            if table_name != "alembic_version"
+        }
+
+    foreign_keys = await connection.run_sync(collect_foreign_keys)
+    assert all(
+        foreign_key.get("options", {}).get("ondelete") != "CASCADE"
+        for table_foreign_keys in foreign_keys.values()
+        for foreign_key in table_foreign_keys
+    )
+
+
+async def test_status_columns_are_stored_as_lowercase_enum_values(db_session) -> None:
+    _, version = await _create_article_with_version(db_session)
+    row = (
+        await db_session.execute(
+            select(ArticleVersion.production_status).where(ArticleVersion.id == version.id)
+        )
+    ).scalar_one()
+
+    assert row == ProductionStatus.GENERATED
+    assert row.value == "generated"
+

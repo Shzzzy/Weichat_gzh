@@ -7,7 +7,7 @@ from sqlalchemy.engine import make_url
 
 _DEV_SESSION_SECRET = "dev-only-change-me-session-secret-at-least-32-chars"
 _DEV_DATABASE_URL = (
-    "postgresql+psycopg://wechat_ops:wechat_ops_dev@localhost:5432/wechat_ops"
+    "postgresql+psycopg://wechat_ops:wechat_ops_dev@127.0.0.1:5432/wechat_ops"
 )
 _DEV_DATABASE_PASSWORD = "wechat_ops_dev"
 _DEV_MINIO_SECRET_KEY = "wechat_ops_minio_dev"

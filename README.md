@@ -36,10 +36,35 @@ docker compose ps
 Invoke-RestMethod http://127.0.0.1:8000/healthz
 ```
 
+## 数据库迁移
+
+启动 PostgreSQL 后执行首个阶段 A 迁移：
+
+```powershell
+uv run alembic upgrade head
+uv run alembic current
+uv run alembic check
+```
+
+使用 Docker 镜像执行迁移：
+
+```powershell
+docker compose run --rm api alembic upgrade head
+```
+
+迁移会创建文章、版本、来源、证据、质检、审核、任务、通知和审计历史表，并通过数据库触发器保护不可变内容与历史记录。
+
 ## 测试
 
 ```powershell
 uv run pytest -q
+```
+
+数据库集成测试应使用独立测试库，避免写入开发数据库：
+
+```powershell
+$env:TEST_DATABASE_URL="postgresql+psycopg://wechat_ops:wechat_ops_dev@127.0.0.1:5432/wechat_ops_test"
+uv run pytest tests/integration -q
 ```
 
 启用真实基础设施健康测试：
