@@ -1,0 +1,58 @@
+from dataclasses import dataclass
+
+from wechat_ops.media.image_processor import ImageInfo, ImageProcessor
+from wechat_ops.models.file import StoredFile
+from wechat_ops.storage.service import StoredFileService
+
+
+@dataclass(frozen=True, slots=True)
+class ImageIngestionResult:
+    original: StoredFile
+    processed: StoredFile
+    info: ImageInfo
+
+
+class ImageIngestionService:
+    """先保存原图，再保存可追溯的处理图。"""
+
+    def __init__(
+        self,
+        *,
+        file_service: StoredFileService,
+        processor: ImageProcessor,
+    ) -> None:
+        self._file_service = file_service
+        self._processor = processor
+
+    async def ingest(
+        self,
+        *,
+        content: bytes,
+        original_name: str,
+        declared_mime_type: str | None,
+    ) -> ImageIngestionResult:
+        info = self._processor.inspect(content)
+        original = await self._file_service.upload(
+            content=content,
+            original_name=original_name,
+            declared_mime_type=declared_mime_type,
+        )
+        processed_image = self._processor.process(content)
+        processed_name = self._processed_name(original_name, processed_image.extension)
+        processed = await self._file_service.upload(
+            content=processed_image.content,
+            original_name=processed_name,
+            declared_mime_type=processed_image.mime_type,
+            derived_from_file_id=original.id,
+            derivation_type="image_processed",
+        )
+        return ImageIngestionResult(
+            original=original,
+            processed=processed,
+            info=info,
+        )
+
+    @staticmethod
+    def _processed_name(original_name: str, extension: str) -> str:
+        stem = original_name.rsplit(".", maxsplit=1)[0]
+        return f"{stem}-processed{extension}"

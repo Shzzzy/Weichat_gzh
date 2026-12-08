@@ -56,6 +56,9 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
+      network: host
+      args:
+        PIP_INDEX_URL: ${PIP_INDEX_URL:-https://pypi.tuna.tsinghua.edu.cn/simple}
     restart: unless-stopped
     environment:
       APP_NAME: ${APP_NAME:-AI 微信公众号自动化运营系统}
@@ -68,6 +71,12 @@ services:
       MINIO_ACCESS_KEY: ${MINIO_ROOT_USER:-wechat_ops}
       MINIO_SECRET_KEY: ${MINIO_ROOT_PASSWORD:-wechat_ops_minio_dev}
       MINIO_BUCKET: ${MINIO_BUCKET:-wechat-ops}
+      MINIO_PRESIGN_EXPIRY_SECONDS: ${MINIO_PRESIGN_EXPIRY_SECONDS:-300}
+      MAX_UPLOAD_BYTES: ${MAX_UPLOAD_BYTES:-10485760}
+      IMAGE_MAX_PIXELS: ${IMAGE_MAX_PIXELS:-40000000}
+      IMAGE_MAX_SIDE: ${IMAGE_MAX_SIDE:-12000}
+      IMAGE_MAX_WIDTH: ${IMAGE_MAX_WIDTH:-2048}
+      IMAGE_JPEG_QUALITY: ${IMAGE_JPEG_QUALITY:-85}
       HEALTHCHECK_TIMEOUT_SECONDS: ${HEALTHCHECK_TIMEOUT_SECONDS:-3}
     ports:
       - "127.0.0.1:${API_PORT:-8000}:8000"

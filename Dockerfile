@@ -12,7 +12,7 @@ RUN groupadd --system --gid 10001 appuser \
 
 COPY requirements.lock.txt ./
 
-ARG PIP_INDEX_URL=https://mirrors.aliyun.com/pypi/simple
+ARG PIP_INDEX_URL=https://pypi.tuna.tsinghua.edu.cn/simple
 
 RUN --mount=type=cache,target=/root/.cache/pip \
     pip install \

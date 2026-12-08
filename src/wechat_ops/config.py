@@ -6,9 +6,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 from sqlalchemy.engine import make_url
 
 _DEV_SESSION_SECRET = "dev-only-change-me-session-secret-at-least-32-chars"
-_DEV_DATABASE_URL = (
-    "postgresql+psycopg://wechat_ops:wechat_ops_dev@127.0.0.1:5432/wechat_ops"
-)
+_DEV_DATABASE_URL = "postgresql+psycopg://wechat_ops:wechat_ops_dev@127.0.0.1:5432/wechat_ops"
 _DEV_DATABASE_PASSWORD = "wechat_ops_dev"
 _DEV_MINIO_SECRET_KEY = "wechat_ops_minio_dev"
 
@@ -39,6 +37,12 @@ class Settings(BaseSettings):
     minio_access_key: SecretStr = SecretStr("wechat_ops")
     minio_secret_key: SecretStr = SecretStr(_DEV_MINIO_SECRET_KEY)
     minio_bucket: str = "wechat-ops"
+    minio_presign_expiry_seconds: int = Field(default=300, ge=1, le=900)
+    max_upload_bytes: int = Field(default=10 * 1024 * 1024, gt=0, le=100 * 1024 * 1024)
+    image_max_pixels: int = Field(default=40_000_000, gt=0)
+    image_max_side: int = Field(default=12_000, gt=0)
+    image_max_width: int = Field(default=2048, gt=0)
+    image_jpeg_quality: int = Field(default=85, ge=1, le=95)
 
     healthcheck_timeout_seconds: float = Field(default=3.0, gt=0, le=30)
 
@@ -50,10 +54,7 @@ class Settings(BaseSettings):
         problems: list[str] = []
         if self.session_secret.get_secret_value() == _DEV_SESSION_SECRET:
             problems.append("生产环境必须设置独立的 session_secret")
-        if (
-            make_url(self.database_url.get_secret_value()).password
-            == _DEV_DATABASE_PASSWORD
-        ):
+        if make_url(self.database_url.get_secret_value()).password == _DEV_DATABASE_PASSWORD:
             problems.append("生产环境必须替换开发默认的 database_url 凭据")
         if self.minio_secret_key.get_secret_value() == _DEV_MINIO_SECRET_KEY:
             problems.append("生产环境必须替换开发默认的 minio_secret_key")

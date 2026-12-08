@@ -12,6 +12,12 @@ anyio==4.16.0
     #   httpx
     #   starlette
     #   watchfiles
+boto3==1.44.20
+    # via wechat-ops
+botocore==1.44.20
+    # via
+    #   boto3
+    #   s3transfer
 certifi==2026.11.20
     # via
     #   httpcore
@@ -36,12 +42,18 @@ idna==3.20
     # via
     #   anyio
     #   httpx
+jmespath==1.1.0
+    # via
+    #   boto3
+    #   botocore
 mako==1.4.3
     # via alembic
 markupsafe==3.0.4
     # via mako
 opentelemetry-api==1.45.3
     # via fastapi
+pillow==12.3.0
+    # via wechat-ops
 psycopg==3.3.9
     # via wechat-ops
 psycopg-binary==3.3.9 ; implementation_name != 'pypy'
@@ -54,6 +66,8 @@ pydantic-core==2.50.5
     # via pydantic
 pydantic-settings==2.16.4
     # via wechat-ops
+python-dateutil==2.9.0.post0
+    # via botocore
 python-dotenv==1.2.4
     # via
     #   pydantic-settings
@@ -62,6 +76,10 @@ pyyaml==6.0.4
     # via uvicorn
 redis==6.4.0
     # via wechat-ops
+s3transfer==0.19.3
+    # via boto3
+six==1.17.0
+    # via python-dateutil
 sqlalchemy==2.1.9
     # via
     #   alembic
@@ -88,6 +106,8 @@ typing-inspection==0.4.5
     #   pydantic-settings
 tzdata==2026.6 ; sys_platform == 'win32'
     # via psycopg
+urllib3==2.8.0
+    # via botocore
 uvicorn==0.55.0
     # via wechat-ops
 uvloop==0.23.0 ; platform_python_implementation != 'PyPy' and sys_platform != 'cygwin' and sys_platform != 'win32'
