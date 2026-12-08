@@ -42,4 +42,3 @@ def compute_render_hash(rendered_html: str, renderer_version: str) -> str:
             "renderer_version": renderer_version,
         }
     )
-
