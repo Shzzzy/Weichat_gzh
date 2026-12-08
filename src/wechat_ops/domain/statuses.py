@@ -176,4 +176,3 @@ def validate_publication_transition(
         target,
         PUBLICATION_TRANSITIONS,
     )
-

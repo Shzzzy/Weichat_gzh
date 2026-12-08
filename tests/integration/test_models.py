@@ -323,4 +323,3 @@ async def test_status_columns_are_stored_as_lowercase_enum_values(db_session) ->
 
     assert row == ProductionStatus.GENERATED
     assert row.value == "generated"
-

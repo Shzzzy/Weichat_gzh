@@ -215,4 +215,3 @@ class ArticleVersionSource(UUIDPrimaryKeyMixin, TimestampMixin, Base):
         index=True,
     )
     ordinal: Mapped[int] = mapped_column(Integer, nullable=False)
-

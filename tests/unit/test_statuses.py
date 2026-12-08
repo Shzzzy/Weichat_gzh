@@ -127,4 +127,3 @@ def test_invalid_publication_transition() -> None:
             PublicationStatus.NOT_ENTERED,
             PublicationStatus.PUBLISHED,
         )
-

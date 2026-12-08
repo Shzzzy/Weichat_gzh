@@ -200,4 +200,3 @@ class QualityFinding(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     )
     message: Mapped[str] = mapped_column(Text, nullable=False)
     recommended_action: Mapped[str] = mapped_column(Text, nullable=False, default="")
-

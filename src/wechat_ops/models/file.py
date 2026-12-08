@@ -19,4 +19,3 @@ class StoredFile(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     mime_type: Mapped[str] = mapped_column(String(255), nullable=False)
     size_bytes: Mapped[int] = mapped_column(BigInteger, nullable=False)
     original_name: Mapped[str] = mapped_column(String(255), nullable=False)
-

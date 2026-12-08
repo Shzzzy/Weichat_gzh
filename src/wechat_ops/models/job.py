@@ -94,4 +94,3 @@ class JobEvent(UUIDPrimaryKeyMixin, Base):
         nullable=False,
         server_default=func.now(),
     )
-

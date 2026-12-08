@@ -55,4 +55,3 @@ def test_render_hash_changes_with_html_or_renderer_version() -> None:
     assert original != compute_render_hash("<p>正文。</p>", "renderer-v1")
     assert original != compute_render_hash("<p>正文</p>", "renderer-v2")
     assert original == compute_render_hash("<p>正文</p>", "renderer-v1")
-

@@ -15,4 +15,3 @@ class AccountProfile(UUIDPrimaryKeyMixin, TimestampMixin, Base):
         nullable=False,
         default="Asia/Shanghai",
     )
-
