@@ -118,7 +118,15 @@ def test_publication_transitions(
     current: PublicationStatus,
     target: PublicationStatus,
 ) -> None:
-    assert validate_publication_transition(current, target) == target
+    assert (
+        validate_publication_transition(
+            current,
+            target,
+            production_status=ProductionStatus.GENERATED,
+            audit_status=AuditStatus.APPROVED,
+        )
+        == target
+    )
 
 
 def test_invalid_publication_transition() -> None:
@@ -126,4 +134,27 @@ def test_invalid_publication_transition() -> None:
         validate_publication_transition(
             PublicationStatus.NOT_ENTERED,
             PublicationStatus.PUBLISHED,
+            production_status=ProductionStatus.GENERATED,
+            audit_status=AuditStatus.APPROVED,
+        )
+
+
+@pytest.mark.parametrize("audit_status", [AuditStatus.NOT_SUBMITTED, AuditStatus.PENDING_REVIEW])
+def test_gated_publication_requires_approved_audit(audit_status: AuditStatus) -> None:
+    with pytest.raises(InvalidStateTransition, match="audit_status=approved"):
+        validate_publication_transition(
+            PublicationStatus.NOT_ENTERED,
+            PublicationStatus.SCHEDULED,
+            production_status=ProductionStatus.GENERATED,
+            audit_status=audit_status,
+        )
+
+
+def test_gated_publication_requires_generated_production() -> None:
+    with pytest.raises(InvalidStateTransition, match="production_status=generated"):
+        validate_publication_transition(
+            PublicationStatus.NOT_ENTERED,
+            PublicationStatus.SCHEDULED,
+            production_status=ProductionStatus.PENDING,
+            audit_status=AuditStatus.APPROVED,
         )

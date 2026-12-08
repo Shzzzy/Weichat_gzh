@@ -35,19 +35,19 @@ class InvalidStateTransition(ValueError):
         dimension: str,
         current: StrEnum,
         target: StrEnum,
+        reason: str | None = None,
     ) -> None:
         self.dimension = dimension
         self.current = current
         self.target = target
-        super().__init__(
-            f"非法 {dimension} 转换: {current.value} -> {target.value}"
-        )
+        message = f"非法 {dimension} 转换: {current.value} -> {target.value}"
+        if reason:
+            message = f"{message}: {reason}"
+        super().__init__(message)
 
 
 PRODUCTION_TRANSITIONS: dict[ProductionStatus, frozenset[ProductionStatus]] = {
-    ProductionStatus.PENDING: frozenset(
-        {ProductionStatus.RUNNING, ProductionStatus.TERMINATED}
-    ),
+    ProductionStatus.PENDING: frozenset({ProductionStatus.RUNNING, ProductionStatus.TERMINATED}),
     ProductionStatus.RUNNING: frozenset(
         {
             ProductionStatus.GENERATED,
@@ -76,9 +76,7 @@ AUDIT_TRANSITIONS: dict[AuditStatus, frozenset[AuditStatus]] = {
     AuditStatus.REJECTED: frozenset(),
 }
 
-PUBLICATION_TRANSITIONS: dict[
-    PublicationStatus, frozenset[PublicationStatus]
-] = {
+PUBLICATION_TRANSITIONS: dict[PublicationStatus, frozenset[PublicationStatus]] = {
     PublicationStatus.NOT_ENTERED: frozenset(
         {
             PublicationStatus.SCHEDULED,
@@ -130,6 +128,15 @@ PUBLICATION_TRANSITIONS: dict[
     ),
 }
 
+PUBLICATION_GATE_STATUSES = frozenset(
+    {
+        PublicationStatus.SCHEDULED,
+        PublicationStatus.PUBLISHING,
+        PublicationStatus.MANUAL_HANDOFF_PENDING,
+        PublicationStatus.MANUAL_CONFIRMATION_PENDING,
+    }
+)
+
 
 def _validate_transition[StatusT: StrEnum](
     dimension: str,
@@ -169,10 +176,29 @@ def validate_audit_transition(
 def validate_publication_transition(
     current: PublicationStatus,
     target: PublicationStatus,
+    *,
+    production_status: ProductionStatus,
+    audit_status: AuditStatus,
 ) -> PublicationStatus:
-    return _validate_transition(
+    validated = _validate_transition(
         "publication_status",
         current,
         target,
         PUBLICATION_TRANSITIONS,
     )
+    if target in PUBLICATION_GATE_STATUSES:
+        if audit_status is not AuditStatus.APPROVED:
+            raise InvalidStateTransition(
+                "publication_status",
+                current,
+                target,
+                "audit_status=approved 是发布前置条件",
+            )
+        if production_status is not ProductionStatus.GENERATED:
+            raise InvalidStateTransition(
+                "publication_status",
+                current,
+                target,
+                "production_status=generated 是发布前置条件",
+            )
+    return validated

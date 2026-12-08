@@ -30,6 +30,11 @@ class SourceDocument(UUIDPrimaryKeyMixin, TimestampMixin, Base):
             "content_hash",
             name="uq_source_documents_article_url_hash",
         ),
+        UniqueConstraint(
+            "article_id",
+            "id",
+            name="uq_source_documents_article_id_id",
+        ),
         CheckConstraint(
             "content_hash ~ '^[0-9a-f]{64}$'",
             name="content_hash_format",

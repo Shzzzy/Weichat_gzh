@@ -1,4 +1,4 @@
-from sqlalchemy import inspect
+from sqlalchemy import inspect, text
 
 EXPECTED_TABLES = {
     "account_profiles",
@@ -73,3 +73,72 @@ async def test_migration_creates_key_indexes_and_constraints(db_session) -> None
     assert "fk_articles_current_version_same_article" in article_foreign_key_names
     assert "claim_hash" in claim_columns
     assert "uq_articles_id_current_version_id" in article_unique_names
+
+
+async def test_migration_creates_cross_article_and_status_guards(db_session) -> None:
+    connection = await db_session.connection()
+
+    def collect_schema(sync_connection):
+        inspector = inspect(sync_connection)
+        return {
+            "article_version_sources_columns": {
+                column["name"]
+                for column in inspector.get_columns("article_version_sources")
+            },
+            "claims_columns": {
+                column["name"] for column in inspector.get_columns("claims")
+            },
+            "claim_evidence_columns": {
+                column["name"] for column in inspector.get_columns("claim_evidence")
+            },
+            "article_version_source_fks": {
+                foreign_key["name"]
+                for foreign_key in inspector.get_foreign_keys("article_version_sources")
+            },
+            "claim_fks": {
+                foreign_key["name"] for foreign_key in inspector.get_foreign_keys("claims")
+            },
+            "claim_evidence_fks": {
+                foreign_key["name"]
+                for foreign_key in inspector.get_foreign_keys("claim_evidence")
+            },
+            "article_version_source_checks": {
+                constraint["name"]
+                for constraint in inspector.get_check_constraints(
+                    "article_version_sources"
+                )
+            },
+        }
+
+    schema = await connection.run_sync(collect_schema)
+    trigger_rows = (
+        await connection.execute(
+            text(
+                """
+                SELECT event_object_table, trigger_name
+                FROM information_schema.triggers
+                WHERE trigger_schema = current_schema()
+                  AND event_object_table IN ('article_versions', 'claims')
+                """
+            )
+        )
+    ).all()
+    trigger_names = {(row[0], row[1]) for row in trigger_rows}
+
+    assert "article_id" in schema["article_version_sources_columns"]
+    assert "article_id" in schema["claims_columns"]
+    assert "article_id" in schema["claim_evidence_columns"]
+    assert "fk_article_version_sources_article_version_same_article" in schema[
+        "article_version_source_fks"
+    ]
+    assert "fk_article_version_sources_source_same_article" in schema[
+        "article_version_source_fks"
+    ]
+    assert "fk_claims_article_version_same_article" in schema["claim_fks"]
+    assert "fk_claim_evidence_claim_same_article" in schema["claim_evidence_fks"]
+    assert "fk_claim_evidence_source_same_article" in schema["claim_evidence_fks"]
+    assert "ck_article_version_sources_positive_ordinal" in schema[
+        "article_version_source_checks"
+    ]
+    assert ("claims", "trg_claims_identity_immutable") in trigger_names
+    assert ("article_versions", "trg_article_versions_status_transition") in trigger_names

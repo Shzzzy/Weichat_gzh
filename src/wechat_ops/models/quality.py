@@ -6,6 +6,7 @@ from sqlalchemy import (
     CheckConstraint,
     DateTime,
     ForeignKey,
+    ForeignKeyConstraint,
     Integer,
     String,
     Text,
@@ -74,12 +75,28 @@ class Claim(UUIDPrimaryKeyMixin, TimestampMixin, Base):
             "claim_hash",
             name="uq_claims_version_claim_hash",
         ),
+        UniqueConstraint(
+            "article_id",
+            "id",
+            name="uq_claims_article_id_id",
+        ),
+        ForeignKeyConstraint(
+            ["article_id", "article_version_id"],
+            ["article_versions.article_id", "article_versions.id"],
+            name="fk_claims_article_version_same_article",
+            ondelete="RESTRICT",
+        ),
         CheckConstraint(
             "claim_hash ~ '^[0-9a-f]{64}$'",
             name="claim_hash_format",
         ),
     )
 
+    article_id: Mapped[UUID] = mapped_column(
+        ForeignKey("articles.id", ondelete="RESTRICT"),
+        nullable=False,
+        index=True,
+    )
     article_version_id: Mapped[UUID] = mapped_column(
         ForeignKey("article_versions.id", ondelete="RESTRICT"),
         nullable=False,
@@ -111,7 +128,26 @@ class Claim(UUIDPrimaryKeyMixin, TimestampMixin, Base):
 
 class ClaimEvidence(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     __tablename__ = "claim_evidence"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["article_id", "claim_id"],
+            ["claims.article_id", "claims.id"],
+            name="fk_claim_evidence_claim_same_article",
+            ondelete="RESTRICT",
+        ),
+        ForeignKeyConstraint(
+            ["article_id", "source_document_id"],
+            ["source_documents.article_id", "source_documents.id"],
+            name="fk_claim_evidence_source_same_article",
+            ondelete="RESTRICT",
+        ),
+    )
 
+    article_id: Mapped[UUID] = mapped_column(
+        ForeignKey("articles.id", ondelete="RESTRICT"),
+        nullable=False,
+        index=True,
+    )
     claim_id: Mapped[UUID] = mapped_column(
         ForeignKey("claims.id", ondelete="RESTRICT"),
         nullable=False,

@@ -197,13 +197,36 @@ class ArticleAsset(UUIDPrimaryKeyMixin, TimestampMixin, Base):
 class ArticleVersionSource(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     __tablename__ = "article_version_sources"
     __table_args__ = (
+        ForeignKeyConstraint(
+            ["article_id", "article_version_id"],
+            ["article_versions.article_id", "article_versions.id"],
+            name="fk_article_version_sources_article_version_same_article",
+            ondelete="RESTRICT",
+        ),
+        ForeignKeyConstraint(
+            ["article_id", "source_document_id"],
+            ["source_documents.article_id", "source_documents.id"],
+            name="fk_article_version_sources_source_same_article",
+            ondelete="RESTRICT",
+        ),
         UniqueConstraint(
             "article_version_id",
             "ordinal",
             name="uq_article_version_sources_version_ordinal",
         ),
+        UniqueConstraint(
+            "article_version_id",
+            "source_document_id",
+            name="uq_article_version_sources_version_source",
+        ),
+        CheckConstraint("ordinal > 0", name="positive_ordinal"),
     )
 
+    article_id: Mapped[UUID] = mapped_column(
+        ForeignKey("articles.id", ondelete="RESTRICT"),
+        nullable=False,
+        index=True,
+    )
     article_version_id: Mapped[UUID] = mapped_column(
         ForeignKey("article_versions.id", ondelete="RESTRICT"),
         nullable=False,

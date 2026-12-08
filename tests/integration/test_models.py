@@ -2,7 +2,7 @@ from datetime import UTC, datetime
 from uuid import uuid4
 
 import pytest
-from sqlalchemy import delete, inspect, select
+from sqlalchemy import delete, inspect, select, update
 from sqlalchemy.exc import DBAPIError, IntegrityError
 
 from wechat_ops.domain.statuses import (
@@ -11,9 +11,21 @@ from wechat_ops.domain.statuses import (
     PublicationStatus,
 )
 from wechat_ops.models.account import AccountProfile
-from wechat_ops.models.article import Article, ArticleVersion
+from wechat_ops.models.article import (
+    Article,
+    ArticleVersion,
+    ArticleVersionSource,
+)
 from wechat_ops.models.audit import AuditEvent
-from wechat_ops.models.quality import QualityReport
+from wechat_ops.models.quality import (
+    Claim,
+    ClaimEvidence,
+    ClaimType,
+    ClaimVerdict,
+    EvidenceRelation,
+    QualityReport,
+    RiskLevel,
+)
 from wechat_ops.models.review import Review
 from wechat_ops.models.source import SourceDocument
 
@@ -24,6 +36,7 @@ HASH_B = "b" * 64
 async def _create_article_with_version(
     session,
     version_no: int = 1,
+    production_status: ProductionStatus = ProductionStatus.GENERATED,
 ) -> tuple[Article, ArticleVersion]:
     account = AccountProfile(name=f"宠物行为研究所-{uuid4()}")
     session.add(account)
@@ -44,7 +57,7 @@ async def _create_article_with_version(
         snapshot_hash=HASH_A,
         render_hash=HASH_B,
         renderer_version="renderer-v1",
-        production_status=ProductionStatus.GENERATED,
+        production_status=production_status,
         audit_status=AuditStatus.NOT_SUBMITTED,
         publication_status=PublicationStatus.NOT_ENTERED,
         created_by="test",
@@ -54,6 +67,56 @@ async def _create_article_with_version(
     article.current_version_id = version.id
     await session.flush()
     return article, version
+
+
+async def _create_source(
+    session,
+    article: Article,
+    marker: str,
+) -> SourceDocument:
+    source = SourceDocument(
+        article_id=article.id,
+        title=f"来源-{marker}",
+        publisher="测试机构",
+        source_url=f"https://example.com/{marker}",
+        canonical_url=f"https://example.com/{marker}",
+        published_at=datetime.now(UTC),
+        fetched_at=datetime.now(UTC),
+        source_tier="professional",
+        raw_text=f"来源原文-{marker}",
+        content_hash=(marker * 64)[:64],
+    )
+    session.add(source)
+    await session.flush()
+    return source
+
+
+async def _create_claim(
+    session,
+    article: Article,
+    version: ArticleVersion,
+    marker: str,
+) -> Claim:
+    claim = Claim(
+        article_id=article.id,
+        article_version_id=version.id,
+        claim_text=f"事实主张-{marker}",
+        claim_type=ClaimType.FACT,
+        location={"section": "body", "marker": marker},
+        risk_level=RiskLevel.MEDIUM,
+        claim_hash=(marker * 64)[:64],
+        verdict=ClaimVerdict.PENDING,
+    )
+    session.add(claim)
+    await session.flush()
+    return claim
+
+
+async def _approve_version(session, version: ArticleVersion) -> None:
+    version.audit_status = AuditStatus.PENDING_REVIEW
+    await session.flush()
+    version.audit_status = AuditStatus.APPROVED
+    await session.flush()
 
 
 async def test_article_current_version_must_belong_to_same_article(db_session) -> None:
@@ -143,6 +206,71 @@ async def test_parent_version_must_belong_to_same_article(db_session) -> None:
             await db_session.flush()
 
 
+async def test_article_version_source_requires_same_article(db_session) -> None:
+    article_one, version_one = await _create_article_with_version(db_session)
+    article_two, _ = await _create_article_with_version(db_session)
+    source_two = await _create_source(db_session, article_two, "e")
+
+    invalid_link = ArticleVersionSource(
+        article_id=article_one.id,
+        article_version_id=version_one.id,
+        source_document_id=source_two.id,
+        ordinal=1,
+    )
+    db_session.add(invalid_link)
+
+    with pytest.raises(IntegrityError):
+        async with db_session.begin_nested():
+            await db_session.flush()
+
+
+async def test_same_article_version_source_and_evidence_links_succeed(db_session) -> None:
+    article, version = await _create_article_with_version(db_session)
+    source = await _create_source(db_session, article, "f")
+    claim = await _create_claim(db_session, article, version, "1")
+    version_source = ArticleVersionSource(
+        article_id=article.id,
+        article_version_id=version.id,
+        source_document_id=source.id,
+        ordinal=1,
+    )
+    evidence = ClaimEvidence(
+        article_id=article.id,
+        claim_id=claim.id,
+        source_document_id=source.id,
+        evidence_text="来源原文-f",
+        source_locator={"paragraph": 1},
+        relation=EvidenceRelation.SUPPORTS,
+        verification_note="支持",
+    )
+    db_session.add_all([version_source, evidence])
+    await db_session.flush()
+
+    assert version_source.article_id == article.id
+    assert evidence.article_id == article.id
+
+
+async def test_claim_evidence_requires_same_article(db_session) -> None:
+    article_one, version_one = await _create_article_with_version(db_session)
+    article_two, _ = await _create_article_with_version(db_session)
+    source_two = await _create_source(db_session, article_two, "2")
+    claim_one = await _create_claim(db_session, article_one, version_one, "3")
+    invalid_evidence = ClaimEvidence(
+        article_id=article_one.id,
+        claim_id=claim_one.id,
+        source_document_id=source_two.id,
+        evidence_text="跨文章证据",
+        source_locator={},
+        relation=EvidenceRelation.SUPPORTS,
+        verification_note="",
+    )
+    db_session.add(invalid_evidence)
+
+    with pytest.raises(IntegrityError):
+        async with db_session.begin_nested():
+            await db_session.flush()
+
+
 async def test_article_version_content_is_immutable(db_session) -> None:
     _, version = await _create_article_with_version(db_session)
     version.title = "尝试修改"
@@ -196,13 +324,141 @@ async def test_new_article_version_cannot_start_approved(db_session) -> None:
             await db_session.flush()
 
 
+@pytest.mark.parametrize(
+    ("field", "replacement"),
+    [
+        ("claim_text", "修改后主张"),
+        ("claim_type", ClaimType.OPINION),
+        ("location", {"section": "changed"}),
+        ("risk_level", RiskLevel.HIGH),
+        ("claim_hash", "9" * 64),
+    ],
+)
+async def test_claim_identity_fields_are_immutable(
+    db_session,
+    field: str,
+    replacement,
+) -> None:
+    article, version = await _create_article_with_version(db_session)
+    claim = await _create_claim(db_session, article, version, "4")
+
+    with pytest.raises(DBAPIError, match="claim identity fields are immutable"):
+        async with db_session.begin_nested():
+            await db_session.execute(
+                update(Claim).where(Claim.id == claim.id).values({field: replacement})
+            )
+
+
+@pytest.mark.parametrize("field", ["article_id", "article_version_id"])
+async def test_claim_article_identity_fields_are_immutable(
+    db_session,
+    field: str,
+) -> None:
+    article, version = await _create_article_with_version(db_session)
+    other_article, other_version = await _create_article_with_version(db_session)
+    claim = await _create_claim(db_session, article, version, "5")
+    replacement = other_article.id if field == "article_id" else other_version.id
+
+    with pytest.raises(DBAPIError, match="claim identity fields are immutable"):
+        async with db_session.begin_nested():
+            await db_session.execute(
+                update(Claim).where(Claim.id == claim.id).values({field: replacement})
+            )
+
+
+async def test_claim_verdict_can_be_updated(db_session) -> None:
+    article, version = await _create_article_with_version(db_session)
+    claim = await _create_claim(db_session, article, version, "6")
+    await db_session.execute(
+        update(Claim).where(Claim.id == claim.id).values(verdict=ClaimVerdict.SUPPORTED)
+    )
+    await db_session.flush()
+    verdict = (
+        await db_session.execute(select(Claim.verdict).where(Claim.id == claim.id))
+    ).scalar_one()
+
+    assert verdict == ClaimVerdict.SUPPORTED
+
+
+async def test_claim_cannot_be_deleted(db_session) -> None:
+    article, version = await _create_article_with_version(db_session)
+    claim = await _create_claim(db_session, article, version, "7")
+
+    with pytest.raises(DBAPIError, match="claim history is append-only"):
+        async with db_session.begin_nested():
+            await db_session.execute(delete(Claim).where(Claim.id == claim.id))
+
+
 async def test_article_version_allows_valid_status_transition(db_session) -> None:
     _, version = await _create_article_with_version(db_session)
-    version.audit_status = AuditStatus.PENDING_REVIEW
+    await _approve_version(db_session, version)
     version.publication_status = PublicationStatus.SCHEDULED
     await db_session.flush()
 
-    assert version.audit_status is AuditStatus.PENDING_REVIEW
+    assert version.audit_status is AuditStatus.APPROVED
+    assert version.publication_status is PublicationStatus.SCHEDULED
+
+
+async def test_publication_gate_rejects_unapproved_version(db_session) -> None:
+    _, version = await _create_article_with_version(db_session)
+    version.audit_status = AuditStatus.PENDING_REVIEW
+    await db_session.flush()
+    version.publication_status = PublicationStatus.SCHEDULED
+
+    with pytest.raises(DBAPIError, match="audit_status=approved"):
+        async with db_session.begin_nested():
+            await db_session.flush()
+
+
+async def test_publication_gate_rejects_not_generated_version(db_session) -> None:
+    _, version = await _create_article_with_version(
+        db_session,
+        production_status=ProductionStatus.PENDING,
+    )
+    await _approve_version(db_session, version)
+    version.publication_status = PublicationStatus.SCHEDULED
+
+    with pytest.raises(DBAPIError, match="production_status=generated"):
+        async with db_session.begin_nested():
+            await db_session.flush()
+
+
+async def test_publication_gate_checks_simultaneous_status_updates(db_session) -> None:
+    _, version = await _create_article_with_version(db_session)
+    version.audit_status = AuditStatus.PENDING_REVIEW
+    await db_session.flush()
+
+    with pytest.raises(DBAPIError, match="audit_status=approved"):
+        async with db_session.begin_nested():
+            await db_session.execute(
+                update(ArticleVersion)
+                .where(ArticleVersion.id == version.id)
+                .values(
+                    audit_status=AuditStatus.RETURNED,
+                    publication_status=PublicationStatus.SCHEDULED,
+                )
+            )
+
+
+async def test_publication_gate_accepts_simultaneous_approved_and_scheduled(
+    db_session,
+) -> None:
+    _, version = await _create_article_with_version(db_session)
+    version.audit_status = AuditStatus.PENDING_REVIEW
+    await db_session.flush()
+
+    await db_session.execute(
+        update(ArticleVersion)
+        .where(ArticleVersion.id == version.id)
+        .values(
+            audit_status=AuditStatus.APPROVED,
+            publication_status=PublicationStatus.SCHEDULED,
+        )
+    )
+    await db_session.flush()
+    await db_session.refresh(version)
+
+    assert version.audit_status is AuditStatus.APPROVED
     assert version.publication_status is PublicationStatus.SCHEDULED
 
 
@@ -211,9 +467,7 @@ async def test_article_version_cannot_be_deleted(db_session) -> None:
 
     with pytest.raises(DBAPIError, match="article version history is append-only"):
         async with db_session.begin_nested():
-            await db_session.execute(
-                delete(ArticleVersion).where(ArticleVersion.id == version.id)
-            )
+            await db_session.execute(delete(ArticleVersion).where(ArticleVersion.id == version.id))
 
 
 async def test_source_snapshot_is_immutable(db_session) -> None:
@@ -256,9 +510,7 @@ async def test_quality_report_history_cannot_be_deleted(db_session) -> None:
 
     with pytest.raises(DBAPIError, match="quality report history is append-only"):
         async with db_session.begin_nested():
-            await db_session.execute(
-                delete(QualityReport).where(QualityReport.id == report.id)
-            )
+            await db_session.execute(delete(QualityReport).where(QualityReport.id == report.id))
 
 
 async def test_review_history_cannot_be_deleted(db_session) -> None:
