@@ -34,7 +34,6 @@ def compute_snapshot_hash(snapshot: ArticleSnapshot) -> str:
             **asdict(snapshot),
         }
     )
-
 def compute_render_hash(rendered_html: str, renderer_version: str) -> str:
     return _canonical_hash(
         {
