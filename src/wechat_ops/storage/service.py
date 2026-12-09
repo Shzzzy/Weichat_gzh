@@ -36,6 +36,13 @@ class DeleteFileResult:
     attempts: int
 
 
+@dataclass(frozen=True, slots=True)
+class GenerationFileCleanupResult:
+    deleted_file_ids: tuple[UUID, ...]
+    retained_used_file_ids: tuple[UUID, ...]
+    failed_file_ids: tuple[UUID, ...]
+
+
 class StoredFileService:
     """协调共享内容对象、业务文件引用和可恢复删除任务。"""
 
@@ -145,6 +152,111 @@ class StoredFileService:
         if created is None:
             raise RuntimeError("文件引用创建后无法读取")
         return created
+
+    async def upload_generated(
+        self,
+        *,
+        content: bytes,
+        original_name: str,
+        declared_mime_type: str | None,
+        generation_job_id: UUID,
+        generation_attempt: int,
+        generation_role: str,
+        derived_from_file_id: UUID | None = None,
+        derivation_type: str | None = None,
+    ) -> StoredFile:
+        if generation_attempt <= 0:
+            raise ValueError("generation_attempt 必须大于零")
+        if not generation_role or len(generation_role) > 64:
+            raise ValueError("generation_role 长度必须在 1 到 64 之间")
+        if (derived_from_file_id is None) != (derivation_type is None):
+            raise ValueError("派生文件必须同时提供 derived_from_file_id 和 derivation_type")
+        if derived_from_file_id is not None:
+            source = await self._repository.get_file(derived_from_file_id)
+            if source is None:
+                raise LookupError(f"原始文件不存在: {derived_from_file_id}")
+
+        validated = validate_upload(
+            content=content,
+            original_name=original_name,
+            declared_mime_type=declared_mime_type,
+            max_bytes=self._max_upload_bytes,
+        )
+        await self._storage.ensure_bucket()
+        object_record = await self._repository.get_or_create_object(
+            object_key=self._object_key(validated),
+            sha256=validated.sha256,
+            mime_type=validated.mime_type,
+            size_bytes=validated.size_bytes,
+        )
+        reserved = await self._repository.reserve_generation_file(
+            content_object_id=object_record.id,
+            original_name=validated.original_name,
+            generation_job_id=generation_job_id,
+            generation_attempt=generation_attempt,
+            generation_role=generation_role,
+            derived_from_file_id=derived_from_file_id,
+            derivation_type=derivation_type,
+        )
+        failure: Exception | None = None
+        async with self._repository.lock_object(object_record.id) as (session, locked_object):
+            if locked_object.storage_state is StorageState.DELETING:
+                raise StorageConflictError("对象正在删除，不能完成生成文件上传")
+            valid, _ = await self._inspect_object(locked_object)
+            if not valid:
+                try:
+                    await self._storage.put_object(
+                        locked_object.object_key,
+                        validated.content,
+                        content_type=validated.mime_type,
+                        sha256=validated.sha256,
+                    )
+                except Exception as exc:
+                    failure = exc
+                    locked_object.storage_state = StorageState.FAILED
+                    locked_object.failure_reason = f"对象写入失败: {exc}"
+                else:
+                    locked_object.storage_state = StorageState.READY
+                    locked_object.failure_reason = None
+            else:
+                locked_object.storage_state = StorageState.READY
+                locked_object.failure_reason = None
+            await session.flush()
+
+        if failure is not None:
+            raise failure
+        created = await self._repository.get_file(reserved.id)
+        if created is None:
+            raise RuntimeError("生成文件引用创建后无法读取")
+        return created
+
+    async def cleanup_generation_files(
+        self,
+        generation_job_id: UUID,
+        *,
+        generation_attempt: int | None = None,
+    ) -> GenerationFileCleanupResult:
+        files = await self._repository.list_generation_files(
+            generation_job_id,
+            generation_attempt=generation_attempt,
+        )
+        deleted: list[UUID] = []
+        retained: list[UUID] = []
+        failed: list[UUID] = []
+        for file in files:
+            try:
+                await self.delete_file(file.id)
+            except FileInUseError:
+                retained.append(file.id)
+            except Exception:
+                failed.append(file.id)
+            else:
+                deleted.append(file.id)
+        return GenerationFileCleanupResult(
+            deleted_file_ids=tuple(deleted),
+            retained_used_file_ids=tuple(retained),
+            failed_file_ids=tuple(failed),
+        )
 
     async def read(self, file_id: UUID) -> tuple[StoredFile, bytes]:
         file = await self._get_file(file_id)

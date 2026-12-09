@@ -1,5 +1,9 @@
+from __future__ import annotations
+
+import asyncio
 import hashlib
 import json
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
@@ -38,6 +42,7 @@ from wechat_ops.models.article import (
     AssetType,
 )
 from wechat_ops.models.job import Job, JobEvent, JobStatus
+from wechat_ops.storage.service import GenerationFileCleanupResult, StoredFileService
 
 
 class GenerationJobConflictError(RuntimeError):
@@ -46,6 +51,75 @@ class GenerationJobConflictError(RuntimeError):
 
 class JobLeaseLostError(RuntimeError):
     """任务租约已失效，当前 Worker 不得再写入结果。"""
+
+
+class _LeaseRenewalGuard:
+    def __init__(
+        self,
+        *,
+        owner: ArticleGenerationService,
+        claim: ClaimedGenerationJob,
+        interval_seconds: float,
+    ) -> None:
+        self._owner = owner
+        self._claim = claim
+        self._interval_seconds = interval_seconds
+        self._stop_event = asyncio.Event()
+        self._lost_event = asyncio.Event()
+        self._task: asyncio.Task[None] | None = None
+        self._error: Exception | None = None
+        self.renewed_until = claim.lease_expires_at
+
+    def start(self) -> None:
+        self._task = asyncio.create_task(self._run())
+        self._owner._register_renewal_task(self._task)
+
+    def ensure_valid(self) -> None:
+        if self._error is not None:
+            raise JobLeaseLostError("任务续租失败") from self._error
+        if self._lost_event.is_set():
+            raise JobLeaseLostError("任务租约已被其他 Worker 接管")
+        if self._owner._now() >= self.renewed_until:
+            raise JobLeaseLostError("任务租约已过期")
+
+    async def stop(self) -> None:
+        self._stop_event.set()
+        if self._task is not None:
+            try:
+                await self._task
+            finally:
+                self._owner._unregister_renewal_task(self._task)
+                self._task = None
+
+    async def _run(self) -> None:
+        try:
+            while not self._stop_event.is_set():
+                try:
+                    await asyncio.wait_for(
+                        self._stop_event.wait(),
+                        timeout=self._interval_seconds,
+                    )
+                except TimeoutError:
+                    pass
+                else:
+                    return
+
+                try:
+                    renewed = await self._owner._renew_lease(self._claim)
+                except asyncio.CancelledError:
+                    raise
+                except Exception as exc:
+                    self._error = exc
+                    self._lost_event.set()
+                    return
+                if not renewed:
+                    self._lost_event.set()
+                    return
+                self.renewed_until = self._owner._now() + timedelta(
+                    seconds=self._owner.lease_seconds
+                )
+        finally:
+            self._stop_event.set()
 
 
 @dataclass(frozen=True, slots=True)
@@ -97,9 +171,12 @@ class ArticleGenerationService:
         session_factory: async_sessionmaker[AsyncSession],
         provider: ModelProvider,
         image_service: ImageIngestionService,
+        file_service: StoredFileService,
         job_type: str = "article_generation",
-        lease_seconds: int = 300,
-        retry_base_seconds: int = 10,
+        lease_seconds: float = 300,
+        retry_base_seconds: float = 10,
+        renewal_interval_seconds: float | None = None,
+        clock: Callable[[], datetime] | None = None,
     ) -> None:
         if not job_type:
             raise ValueError("job_type 不能为空")
@@ -107,16 +184,31 @@ class ArticleGenerationService:
             raise ValueError("lease_seconds 必须大于零")
         if retry_base_seconds <= 0:
             raise ValueError("retry_base_seconds 必须大于零")
+        renewal_interval = renewal_interval_seconds or lease_seconds / 3
+        if renewal_interval <= 0 or renewal_interval >= lease_seconds:
+            raise ValueError("renewal_interval_seconds 必须大于零且小于 lease_seconds")
         self._session_factory = session_factory
         self._provider = provider
         self._image_service = image_service
+        self._file_service = file_service
         self._job_type = job_type
         self._lease_seconds = lease_seconds
         self._retry_base_seconds = retry_base_seconds
+        self._renewal_interval_seconds = renewal_interval
+        self._clock = clock or (lambda: datetime.now(UTC))
+        self._active_renewal_tasks: set[asyncio.Task[None]] = set()
 
     @property
     def job_type(self) -> str:
         return self._job_type
+
+    @property
+    def lease_seconds(self) -> float:
+        return self._lease_seconds
+
+    @property
+    def active_renewal_task_count(self) -> int:
+        return len(self._active_renewal_tasks)
 
     async def create_job(self, request: GenerationJobRequest) -> Job:
         self._validate_request(request)
@@ -126,10 +218,7 @@ class ArticleGenerationService:
         async with self._session_factory() as session:
             async with session.begin():
                 await session.execute(
-                    text(
-                        "SELECT pg_advisory_xact_lock("
-                        "hashtextextended(:lock_key, 0))"
-                    ),
+                    text("SELECT pg_advisory_xact_lock(hashtextextended(:lock_key, 0))"),
                     {"lock_key": lock_key},
                 )
                 existing = (
@@ -188,16 +277,11 @@ class ArticleGenerationService:
                 )
                 return job
 
-    async def claim_next(
-        self,
-        worker_id: str,
-        *,
-        now: datetime | None = None,
-    ) -> ClaimedGenerationJob | None:
+    async def claim_next(self, worker_id: str) -> ClaimedGenerationJob | None:
         if not worker_id:
             raise ValueError("worker_id 不能为空")
-        claimed_at = now or datetime.now(UTC)
-        await self.recover_expired_leases(now=claimed_at)
+        claimed_at = self._now()
+        await self.recover_expired_leases()
 
         async with self._session_factory() as session:
             async with session.begin():
@@ -263,10 +347,9 @@ class ArticleGenerationService:
         self,
         claim: ClaimedGenerationJob,
         *,
-        now: datetime | None = None,
-        lease_seconds: int | None = None,
+        lease_seconds: float | None = None,
     ) -> bool:
-        heartbeat_at = now or datetime.now(UTC)
+        heartbeat_at = self._now()
         duration = lease_seconds or self._lease_seconds
         if duration <= 0:
             raise ValueError("lease_seconds 必须大于零")
@@ -290,26 +373,26 @@ class ArticleGenerationService:
                 job.lease_expires_at = heartbeat_at + timedelta(seconds=duration)
                 return True
 
-    async def recover_expired_leases(
-        self,
-        *,
-        now: datetime | None = None,
-    ) -> int:
-        recovered_at = now or datetime.now(UTC)
+    async def recover_expired_leases(self) -> int:
+        recovered_at = self._now()
         async with self._session_factory() as session:
             async with session.begin():
                 jobs = (
-                    await session.execute(
-                        select(Job)
-                        .where(
-                            Job.job_type == self._job_type,
-                            Job.status == JobStatus.RUNNING,
-                            Job.lease_expires_at.is_not(None),
-                            Job.lease_expires_at < recovered_at,
+                    (
+                        await session.execute(
+                            select(Job)
+                            .where(
+                                Job.job_type == self._job_type,
+                                Job.status == JobStatus.RUNNING,
+                                Job.lease_expires_at.is_not(None),
+                                Job.lease_expires_at < recovered_at,
+                            )
+                            .with_for_update(skip_locked=True)
                         )
-                        .with_for_update(skip_locked=True)
                     )
-                ).scalars().all()
+                    .scalars()
+                    .all()
+                )
                 for job in jobs:
                     from_status = job.status
                     if job.attempt_count >= job.max_attempts:
@@ -337,61 +420,88 @@ class ArticleGenerationService:
                     )
                 return len(jobs)
 
-    async def execute(
-        self,
-        claim: ClaimedGenerationJob,
-        *,
-        now: datetime | None = None,
-    ) -> GenerationExecutionResult:
-        execution_started_at = now or datetime.now(UTC)
-        context = await self._execution_context(claim, execution_started_at)
-        if context.job.status is JobStatus.SUCCEEDED and context.job.article_version_id:
-            return GenerationExecutionResult(
-                job_id=context.job.id,
-                article_id=context.article.id,
-                status=JobStatus.SUCCEEDED,
-                version_id=context.job.article_version_id,
-                created_new_version=False,
-            )
-
+    async def execute(self, claim: ClaimedGenerationJob) -> GenerationExecutionResult:
+        renewal = _LeaseRenewalGuard(
+            owner=self,
+            claim=claim,
+            interval_seconds=self._renewal_interval_seconds,
+        )
+        renewal.start()
         try:
-            generated = await self._generate_content(context)
-        except Exception as exc:
-            retryable = not isinstance(exc, ModelProviderError) or exc.retryable
-            if isinstance(exc, ImageProcessingError):
-                retryable = True
-            retry_after = (
-                exc.retry_after_seconds
-                if isinstance(exc, ModelProviderError)
-                else None
-            )
-            return await self._schedule_failure(
-                claim,
-                exc,
-                retryable=retryable,
-                retry_after_seconds=retry_after,
-                now=execution_started_at,
-            )
+            context = await self._execution_context(claim)
+            if context.job.status is JobStatus.SUCCEEDED and context.job.article_version_id:
+                return GenerationExecutionResult(
+                    job_id=context.job.id,
+                    article_id=context.article.id,
+                    status=JobStatus.SUCCEEDED,
+                    version_id=context.job.article_version_id,
+                    created_new_version=False,
+                )
 
-        return await self._persist_generated_version(
-            claim,
-            context,
-            generated,
-            now=execution_started_at,
+            try:
+                generated = await self._generate_content(context, claim=claim)
+            except Exception as exc:
+                renewal.ensure_valid()
+                retryable = not isinstance(exc, ModelProviderError) or exc.retryable
+                if isinstance(exc, ImageProcessingError):
+                    retryable = True
+                retry_after = (
+                    exc.retry_after_seconds if isinstance(exc, ModelProviderError) else None
+                )
+                result = await self._schedule_failure(
+                    claim,
+                    exc,
+                    retryable=retryable,
+                    retry_after_seconds=retry_after,
+                )
+                await self._cleanup_attempt(claim)
+                return result
+
+            renewal.ensure_valid()
+            return await self._persist_generated_version(
+                claim,
+                context,
+                generated,
+            )
+        except Exception:
+            await self._cleanup_attempt(claim)
+            raise
+        finally:
+            await renewal.stop()
+
+    async def cleanup_generation_files(
+        self,
+        generation_job_id: UUID,
+        *,
+        generation_attempt: int | None = None,
+    ) -> GenerationFileCleanupResult:
+        return await self._file_service.cleanup_generation_files(
+            generation_job_id,
+            generation_attempt=generation_attempt,
         )
 
-    async def execute_next(
-        self,
-        worker_id: str,
-        *,
-        now: datetime | None = None,
-    ) -> GenerationExecutionResult | None:
-        claim = await self.claim_next(worker_id, now=now)
+    async def execute_next(self, worker_id: str) -> GenerationExecutionResult | None:
+        claim = await self.claim_next(worker_id)
         if claim is None:
             return None
-        return await self.execute(claim, now=now)
+        return await self.execute(claim)
 
-    async def _generate_content(self, context: _ExecutionContext) -> _GeneratedContent:
+    async def _cleanup_attempt(self, claim: ClaimedGenerationJob) -> None:
+        try:
+            await self.cleanup_generation_files(
+                claim.job_id,
+                generation_attempt=claim.attempt_count,
+            )
+        except Exception:
+            # 文件记录已带生成任务标识，清理失败时保留为可恢复的待清理资产。
+            return
+
+    async def _generate_content(
+        self,
+        context: _ExecutionContext,
+        *,
+        claim: ClaimedGenerationJob,
+    ) -> _GeneratedContent:
         outline_response = await self._provider.generate_structured(
             StructuredGenerationRequest(
                 prompt=(
@@ -427,10 +537,7 @@ class ArticleGenerationService:
 
         metadata_response = await self._provider.generate_structured(
             StructuredGenerationRequest(
-                prompt=(
-                    "为正文生成标题、摘要和封面提示词。\n"
-                    f"正文：{body_response.output}"
-                ),
+                prompt=(f"为正文生成标题、摘要和封面提示词。\n正文：{body_response.output}"),
                 system_prompt="标题必须真实表达正文内容，不使用夸张承诺。",
                 schema_name="article_metadata",
                 json_schema=ArticleMetadata.model_json_schema(),
@@ -443,10 +550,13 @@ class ArticleGenerationService:
                 size="1024x1024",
             )
         )
-        image = await self._image_service.ingest(
+        image = await self._image_service.ingest_generated(
             content=image_response.output.content,
             original_name=f"cover-{context.job.id}.png",
             declared_mime_type=image_response.output.mime_type,
+            generation_job_id=context.job.id,
+            generation_attempt=claim.attempt_count,
+            generation_role_prefix="cover",
         )
         return _GeneratedContent(
             outline=outline_response.output,
@@ -487,8 +597,6 @@ class ArticleGenerationService:
         claim: ClaimedGenerationJob,
         context: _ExecutionContext,
         generated: _GeneratedContent,
-        *,
-        now: datetime,
     ) -> GenerationExecutionResult:
         async with self._session_factory() as session:
             async with session.begin():
@@ -505,20 +613,16 @@ class ArticleGenerationService:
                         version_id=job.article_version_id,
                         created_new_version=False,
                     )
-                self._assert_lease(job, claim, now)
+                self._assert_lease(job, claim, self._now())
 
                 article = (
                     await session.execute(
-                        select(Article)
-                        .where(Article.id == context.article.id)
-                        .with_for_update()
+                        select(Article).where(Article.id == context.article.id).with_for_update()
                     )
                 ).scalar_one()
                 existing = (
                     await session.execute(
-                        select(ArticleVersion).where(
-                            ArticleVersion.generation_job_id == job.id
-                        )
+                        select(ArticleVersion).where(ArticleVersion.generation_job_id == job.id)
                     )
                 ).scalar_one_or_none()
                 if existing is not None:
@@ -533,10 +637,9 @@ class ArticleGenerationService:
                         created_new_version=False,
                     )
 
-                next_version_no = (
-                    await session.scalar(
-                        select(func.coalesce(func.max(ArticleVersion.version_no), 0) + 1)
-                        .where(ArticleVersion.article_id == article.id)
+                next_version_no = await session.scalar(
+                    select(func.coalesce(func.max(ArticleVersion.version_no), 0) + 1).where(
+                        ArticleVersion.article_id == article.id
                     )
                 )
                 parent_version_id = self._payload_parent_version_id(job)
@@ -624,7 +727,6 @@ class ArticleGenerationService:
         *,
         retryable: bool,
         retry_after_seconds: float | None,
-        now: datetime,
     ) -> GenerationExecutionResult:
         async with self._session_factory() as session:
             async with session.begin():
@@ -641,18 +743,15 @@ class ArticleGenerationService:
                         version_id=job.article_version_id,
                         created_new_version=False,
                     )
-                self._assert_lease(job, claim, now)
+                current_time = self._now()
+                self._assert_lease(job, claim, current_time)
                 can_retry = retryable and job.attempt_count < job.max_attempts
-                next_status = (
-                    JobStatus.FAILED_RETRYABLE
-                    if can_retry
-                    else JobStatus.FAILED_TERMINAL
-                )
+                next_status = JobStatus.FAILED_RETRYABLE if can_retry else JobStatus.FAILED_TERMINAL
                 job.status = next_status
                 error_message = f"{type(error).__name__}: {error}"
                 job.last_error = error_message[:2_000]
                 job.next_run_at = (
-                    now + self._retry_delay(job.attempt_count, retry_after_seconds)
+                    current_time + self._retry_delay(job.attempt_count, retry_after_seconds)
                     if can_retry
                     else None
                 )
@@ -683,7 +782,6 @@ class ArticleGenerationService:
     async def _execution_context(
         self,
         claim: ClaimedGenerationJob,
-        now: datetime,
     ) -> _ExecutionContext:
         async with self._session_factory() as session:
             job = await session.get(Job, claim.job_id)
@@ -692,7 +790,7 @@ class ArticleGenerationService:
             if job.status is JobStatus.SUCCEEDED and job.article_version_id:
                 pass
             else:
-                self._assert_lease(job, claim, now)
+                self._assert_lease(job, claim, self._now())
             brief_id = self._payload_brief_id(job)
             brief = await session.get(ArticleBrief, brief_id)
             if brief is None:
@@ -747,6 +845,21 @@ class ArticleGenerationService:
         ):
             raise JobLeaseLostError("任务租约已失效")
 
+    def _now(self) -> datetime:
+        value = self._clock()
+        if value.tzinfo is None:
+            raise ValueError("任务时钟必须返回带时区时间")
+        return value.astimezone(UTC)
+
+    async def _renew_lease(self, claim: ClaimedGenerationJob) -> bool:
+        return await self.heartbeat(claim)
+
+    def _register_renewal_task(self, task: asyncio.Task[None]) -> None:
+        self._active_renewal_tasks.add(task)
+
+    def _unregister_renewal_task(self, task: asyncio.Task[None]) -> None:
+        self._active_renewal_tasks.discard(task)
+
     @staticmethod
     def _clear_lease(job: Job) -> None:
         job.locked_by = None
@@ -778,9 +891,7 @@ class ArticleGenerationService:
         serialized = json.dumps(
             {
                 "account_id": str(request.account_id),
-                "article_id": (
-                    str(request.article_id) if request.article_id is not None else None
-                ),
+                "article_id": (str(request.article_id) if request.article_id is not None else None),
                 "topic": request.topic,
                 "reader_problem": request.reader_problem,
                 "instructions": request.instructions,

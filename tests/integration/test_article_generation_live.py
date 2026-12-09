@@ -1,5 +1,4 @@
 import os
-from datetime import UTC, datetime
 from uuid import uuid4
 
 import pytest
@@ -74,6 +73,7 @@ async def test_generation_persists_cover_to_real_minio(
             file_service=file_service,
             processor=ImageProcessor(max_width=64, max_height=64),
         ),
+        file_service=file_service,
         job_type=f"article-generation-live-{uuid4()}",
     )
     async with session_factory() as session:
@@ -95,7 +95,7 @@ async def test_generation_persists_cover_to_real_minio(
             instructions="生成简短测试正文",
         )
     )
-    result = await service.execute_next("live-worker", now=datetime.now(UTC))
+    result = await service.execute_next("live-worker")
 
     assert result is not None
     assert result.created_new_version is True

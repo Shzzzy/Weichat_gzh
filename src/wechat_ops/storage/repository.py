@@ -43,6 +43,81 @@ class SqlAlchemyStoredFileRepository:
                 await session.execute(select(StoredObject).where(StoredObject.sha256 == sha256))
             ).scalar_one_or_none()
 
+    async def reserve_generation_file(
+        self,
+        *,
+        content_object_id: UUID,
+        original_name: str,
+        generation_job_id: UUID,
+        generation_attempt: int,
+        generation_role: str,
+        derived_from_file_id: UUID | None,
+        derivation_type: str | None,
+    ) -> StoredFile:
+        async with self._session_factory() as session:
+            async with session.begin():
+                statement = (
+                    insert(StoredFile)
+                    .values(
+                        content_object_id=content_object_id,
+                        original_name=original_name,
+                        generation_job_id=generation_job_id,
+                        generation_attempt=generation_attempt,
+                        generation_role=generation_role,
+                        derived_from_file_id=derived_from_file_id,
+                        derivation_type=derivation_type,
+                    )
+                    .on_conflict_do_nothing(
+                        index_elements=[
+                            StoredFile.generation_job_id,
+                            StoredFile.generation_attempt,
+                            StoredFile.generation_role,
+                        ]
+                    )
+                    .returning(StoredFile.id)
+                )
+                inserted_id = (await session.execute(statement)).scalar_one_or_none()
+                if inserted_id is None:
+                    existing = (
+                        await session.execute(
+                            select(StoredFile)
+                            .options(joinedload(StoredFile.content))
+                            .where(
+                                StoredFile.generation_job_id == generation_job_id,
+                                StoredFile.generation_attempt == generation_attempt,
+                                StoredFile.generation_role == generation_role,
+                            )
+                        )
+                    ).scalar_one()
+                    if existing.content_object_id != content_object_id:
+                        raise StorageConflictError("同一生成任务角色已绑定不同内容对象")
+                    return existing
+                file = (
+                    await session.execute(
+                        select(StoredFile)
+                        .options(joinedload(StoredFile.content))
+                        .where(StoredFile.id == inserted_id)
+                    )
+                ).scalar_one()
+                return file
+
+    async def list_generation_files(
+        self,
+        generation_job_id: UUID,
+        *,
+        generation_attempt: int | None = None,
+    ) -> list[StoredFile]:
+        async with self._session_factory() as session:
+            statement = (
+                select(StoredFile)
+                .options(joinedload(StoredFile.content))
+                .where(StoredFile.generation_job_id == generation_job_id)
+                .order_by(StoredFile.generation_role.desc(), StoredFile.id)
+            )
+            if generation_attempt is not None:
+                statement = statement.where(StoredFile.generation_attempt == generation_attempt)
+            return list((await session.execute(statement)).scalars().all())
+
     async def get_or_create_object(
         self,
         *,

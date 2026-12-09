@@ -1,7 +1,16 @@
 from enum import StrEnum
 from uuid import UUID
 
-from sqlalchemy import BigInteger, Boolean, CheckConstraint, ForeignKey, Integer, String, Text
+from sqlalchemy import (
+    BigInteger,
+    Boolean,
+    CheckConstraint,
+    ForeignKey,
+    Integer,
+    String,
+    Text,
+    UniqueConstraint,
+)
 from sqlalchemy.dialects.postgresql import UUID as PGUUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -54,6 +63,23 @@ class StoredFile(UUIDPrimaryKeyMixin, TimestampMixin, Base):
             "OR (derived_from_file_id IS NOT NULL AND derivation_type IS NOT NULL)",
             name="derivation_pair",
         ),
+        CheckConstraint(
+            "(generation_job_id IS NULL AND generation_attempt IS NULL "
+            "AND generation_role IS NULL) "
+            "OR (generation_job_id IS NOT NULL AND generation_attempt IS NOT NULL "
+            "AND generation_role IS NOT NULL)",
+            name="generation_pair",
+        ),
+        CheckConstraint(
+            "generation_attempt IS NULL OR generation_attempt > 0",
+            name="positive_generation_attempt",
+        ),
+        UniqueConstraint(
+            "generation_job_id",
+            "generation_attempt",
+            "generation_role",
+            name="uq_stored_files_generation_role",
+        ),
     )
 
     content_object_id: Mapped[UUID] = mapped_column(
@@ -69,6 +95,13 @@ class StoredFile(UUIDPrimaryKeyMixin, TimestampMixin, Base):
         index=True,
     )
     derivation_type: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    generation_job_id: Mapped[UUID | None] = mapped_column(
+        ForeignKey("jobs.id", ondelete="RESTRICT"),
+        nullable=True,
+        index=True,
+    )
+    generation_attempt: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    generation_role: Mapped[str | None] = mapped_column(String(64), nullable=True)
 
     @property
     def sha256(self) -> str:
