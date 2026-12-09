@@ -7,7 +7,13 @@ from wechat_ops.models.article import (
     ArticleVersionSource,
 )
 from wechat_ops.models.audit import AuditEvent
-from wechat_ops.models.file import StorageState, StoredFile
+from wechat_ops.models.file import (
+    FileDeletionJob,
+    FileDeletionJobState,
+    StorageState,
+    StoredFile,
+    StoredObject,
+)
 from wechat_ops.models.job import Job, JobEvent
 from wechat_ops.models.notification import NotificationDelivery
 from wechat_ops.models.quality import (
@@ -29,6 +35,8 @@ __all__ = [
     "AuditEvent",
     "Claim",
     "ClaimEvidence",
+    "FileDeletionJob",
+    "FileDeletionJobState",
     "Job",
     "JobEvent",
     "NotificationDelivery",
@@ -37,5 +45,6 @@ __all__ = [
     "Review",
     "SourceDocument",
     "StoredFile",
+    "StoredObject",
     "StorageState",
 ]

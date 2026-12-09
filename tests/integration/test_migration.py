@@ -17,7 +17,9 @@ EXPECTED_TABLES = {
     "quality_reports",
     "reviews",
     "source_documents",
+    "file_deletion_jobs",
     "stored_files",
+    "stored_objects",
 }
 
 
@@ -82,12 +84,9 @@ async def test_migration_creates_cross_article_and_status_guards(db_session) -> 
         inspector = inspect(sync_connection)
         return {
             "article_version_sources_columns": {
-                column["name"]
-                for column in inspector.get_columns("article_version_sources")
+                column["name"] for column in inspector.get_columns("article_version_sources")
             },
-            "claims_columns": {
-                column["name"] for column in inspector.get_columns("claims")
-            },
+            "claims_columns": {column["name"] for column in inspector.get_columns("claims")},
             "claim_evidence_columns": {
                 column["name"] for column in inspector.get_columns("claim_evidence")
             },
@@ -99,14 +98,11 @@ async def test_migration_creates_cross_article_and_status_guards(db_session) -> 
                 foreign_key["name"] for foreign_key in inspector.get_foreign_keys("claims")
             },
             "claim_evidence_fks": {
-                foreign_key["name"]
-                for foreign_key in inspector.get_foreign_keys("claim_evidence")
+                foreign_key["name"] for foreign_key in inspector.get_foreign_keys("claim_evidence")
             },
             "article_version_source_checks": {
                 constraint["name"]
-                for constraint in inspector.get_check_constraints(
-                    "article_version_sources"
-                )
+                for constraint in inspector.get_check_constraints("article_version_sources")
             },
         }
 
@@ -128,17 +124,14 @@ async def test_migration_creates_cross_article_and_status_guards(db_session) -> 
     assert "article_id" in schema["article_version_sources_columns"]
     assert "article_id" in schema["claims_columns"]
     assert "article_id" in schema["claim_evidence_columns"]
-    assert "fk_article_version_sources_article_version_same_article" in schema[
-        "article_version_source_fks"
-    ]
-    assert "fk_article_version_sources_source_same_article" in schema[
-        "article_version_source_fks"
-    ]
+    assert (
+        "fk_article_version_sources_article_version_same_article"
+        in schema["article_version_source_fks"]
+    )
+    assert "fk_article_version_sources_source_same_article" in schema["article_version_source_fks"]
     assert "fk_claims_article_version_same_article" in schema["claim_fks"]
     assert "fk_claim_evidence_claim_same_article" in schema["claim_evidence_fks"]
     assert "fk_claim_evidence_source_same_article" in schema["claim_evidence_fks"]
-    assert "ck_article_version_sources_positive_ordinal" in schema[
-        "article_version_source_checks"
-    ]
+    assert "ck_article_version_sources_positive_ordinal" in schema["article_version_source_checks"]
     assert ("claims", "trg_claims_identity_immutable") in trigger_names
     assert ("article_versions", "trg_article_versions_status_transition") in trigger_names

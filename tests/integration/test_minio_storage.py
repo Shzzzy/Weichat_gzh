@@ -1,7 +1,9 @@
 import io
+import json
 import os
 from uuid import uuid4
 
+import boto3
 import httpx
 import pytest
 from PIL import Image
@@ -11,7 +13,7 @@ from wechat_ops.config import Settings
 from wechat_ops.media.image_processor import ImageProcessor
 from wechat_ops.media.image_service import ImageIngestionService
 from wechat_ops.models.file import StorageState
-from wechat_ops.storage.base import ObjectNotFoundError
+from wechat_ops.storage.base import BucketSecurityError, ObjectNotFoundError
 from wechat_ops.storage.minio import S3ObjectStorage
 from wechat_ops.storage.repository import SqlAlchemyStoredFileRepository
 from wechat_ops.storage.service import StoredFileService
@@ -76,7 +78,45 @@ async def test_real_minio_private_object_lifecycle() -> None:
         await storage.stat_object(object_key)
 
 
-async def test_real_minio_and_postgres_service_is_idempotent(
+async def test_existing_public_bucket_policy_is_rejected() -> None:
+    bucket = f"wechat-ops-t03-public-{uuid4().hex[:8]}"
+    client = boto3.client(
+        "s3",
+        endpoint_url="http://127.0.0.1:9000",
+        aws_access_key_id="wechat_ops",
+        aws_secret_access_key="wechat_ops_minio_dev",
+        region_name="us-east-1",
+    )
+    client.create_bucket(Bucket=bucket)
+    client.put_bucket_policy(
+        Bucket=bucket,
+        Policy=json.dumps(
+            {
+                "Version": "2012-10-17",
+                "Statement": [
+                    {
+                        "Effect": "Allow",
+                        "Principal": "*",
+                        "Action": ["s3:GetObject"],
+                        "Resource": [f"arn:aws:s3:::{bucket}/*"],
+                    }
+                ],
+            }
+        ),
+    )
+    storage = S3ObjectStorage(
+        endpoint_url=str(Settings(_env_file=None).minio_endpoint),
+        access_key="wechat_ops",
+        secret_key="wechat_ops_minio_dev",
+        bucket=bucket,
+        presign_expiry_seconds=300,
+    )
+
+    with pytest.raises(BucketSecurityError, match="公开"):
+        await storage.ensure_bucket()
+
+
+async def test_real_minio_and_postgres_service_reuses_shared_object(
     migrated_database: str,
 ) -> None:
     storage = _storage()
@@ -103,7 +143,8 @@ async def test_real_minio_and_postgres_service_is_idempotent(
     )
     fetched, returned = await service.read(first.id)
 
-    assert first.id == second.id
+    assert first.id != second.id
+    assert first.content_object_id == second.content_object_id
     assert first.storage_state is StorageState.READY
     assert returned == content
     assert fetched.object_key == first.object_key

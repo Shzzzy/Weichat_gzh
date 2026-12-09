@@ -5,8 +5,11 @@
 ## T03 能力
 
 - MinIO/S3 兼容对象存储适配器，Bucket 默认私有，前端只使用短时预签名 URL。
+- 每次启动适配器都会检查现有 Bucket 的 policy 和 ACL；发现匿名公开访问或无法可靠判断时拒绝使用。
 - 上传同时校验扩展名、声明 MIME、真实内容、文件大小和 SHA-256。
-- `stored_files` 使用 `pending`、`ready`、`failed` 状态记录对象与数据库之间的失败窗口；重复文件按 SHA-256 幂等复用。
+- `stored_objects` 保存共享内容对象及 `pending`、`ready`、`failed`、`deleting` 状态；`stored_files` 独立保存每次业务引用和派生关系。
+- 删除操作持久化到 `file_deletion_jobs`，支持引用检查、共享对象计数、失败重试、进程崩溃恢复和幂等重复调用。
+- `recover_object()` 可校验并恢复 pending/failed 对象，校验失败原因保存在数据库中。
 - 图片处理限制像素数、边长、输入输出大小，压缩后清除 EXIF 等元数据，并保存原图到处理图的派生关系。
 - 统一文本、图片和结构化输出模型接口，提供可模拟超时与失败的 Fake Provider，以及不绑定具体供应商的 OpenAI-compatible HTTP 适配器。
 
@@ -64,7 +67,7 @@ uv run alembic check
 docker compose run --rm api alembic upgrade head
 ```
 
-迁移会创建文章、版本、来源、证据、质检、审核、任务、通知和审计历史表，并通过数据库触发器保护不可变内容与历史记录。T03 迁移额外增加存储状态、失败原因和图片派生链字段。
+迁移会创建文章、版本、来源、证据、质检、审核、任务、通知和审计历史表，并通过数据库触发器保护不可变内容与历史记录。T03 迁移额外增加共享对象、业务文件引用、删除任务和图片派生链。
 
 ## 测试
 

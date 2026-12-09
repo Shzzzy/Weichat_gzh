@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 from datetime import datetime
 from functools import partial
 from typing import TYPE_CHECKING
@@ -10,6 +11,7 @@ from botocore.client import Config
 from botocore.exceptions import BotoCoreError, ClientError
 
 from wechat_ops.storage.base import (
+    BucketSecurityError,
     ObjectMetadata,
     ObjectNotFoundError,
     StorageError,
@@ -99,15 +101,85 @@ class S3ObjectStorage:
     def _ensure_bucket_sync(self) -> None:
         try:
             self._client.head_bucket(Bucket=self._bucket)
-            return
         except ClientError as exc:
             if not self._is_missing_bucket(exc):
                 raise StorageError("无法检查对象存储 Bucket") from exc
+            try:
+                self._client.create_bucket(Bucket=self._bucket)
+            except (BotoCoreError, ClientError) as create_error:
+                raise StorageError("无法创建私有对象存储 Bucket") from create_error
+        self._assert_bucket_private_sync()
+
+    def _assert_bucket_private_sync(self) -> None:
+        try:
+            policy_response = self._client.get_bucket_policy(Bucket=self._bucket)
+        except ClientError as exc:
+            if not self._is_missing_bucket_policy(exc):
+                raise BucketSecurityError("无法可靠读取 Bucket policy，拒绝使用") from exc
+        else:
+            try:
+                policy = json.loads(policy_response["Policy"])
+            except (KeyError, TypeError, json.JSONDecodeError) as exc:
+                raise BucketSecurityError("Bucket policy 无法解析，拒绝使用") from exc
+            if self._policy_allows_public_access(policy):
+                raise BucketSecurityError("Bucket policy 允许匿名公开访问，拒绝使用")
 
         try:
-            self._client.create_bucket(Bucket=self._bucket)
-        except (BotoCoreError, ClientError) as exc:
-            raise StorageError("无法创建私有对象存储 Bucket") from exc
+            acl_response = self._client.get_bucket_acl(Bucket=self._bucket)
+        except (BotoCoreError, ClientError, KeyError) as exc:
+            raise BucketSecurityError("无法可靠读取 Bucket ACL，拒绝使用") from exc
+        if self._acl_allows_public_access(acl_response):
+            raise BucketSecurityError("Bucket ACL 包含公开访问授权，拒绝使用")
+
+    @staticmethod
+    def _policy_allows_public_access(policy: object) -> bool:
+        if not isinstance(policy, dict):
+            raise BucketSecurityError("Bucket policy 顶层结构无效")
+        statements = policy.get("Statement", [])
+        if isinstance(statements, dict):
+            statements = [statements]
+        if not isinstance(statements, list):
+            raise BucketSecurityError("Bucket policy Statement 结构无效")
+
+        for statement in statements:
+            if not isinstance(statement, dict):
+                raise BucketSecurityError("Bucket policy statement 结构无效")
+            if statement.get("Effect") != "Allow":
+                continue
+            if not S3ObjectStorage._is_public_principal(statement.get("Principal")):
+                continue
+            return True
+        return False
+
+    @staticmethod
+    def _is_public_principal(principal: object) -> bool:
+        if isinstance(principal, str):
+            return principal == "*"
+        if isinstance(principal, list):
+            return any(S3ObjectStorage._is_public_principal(item) for item in principal)
+        if isinstance(principal, dict):
+            return any(S3ObjectStorage._is_public_principal(value) for value in principal.values())
+        return False
+
+    @staticmethod
+    def _acl_allows_public_access(acl_response: object) -> bool:
+        if not isinstance(acl_response, dict):
+            raise BucketSecurityError("Bucket ACL 响应结构无效")
+        grants = acl_response.get("Grants", [])
+        if not isinstance(grants, list):
+            raise BucketSecurityError("Bucket ACL Grants 结构无效")
+        for grant in grants:
+            if not isinstance(grant, dict):
+                raise BucketSecurityError("Bucket ACL grant 结构无效")
+            grantee = grant.get("Grantee", {})
+            if not isinstance(grantee, dict):
+                continue
+            uri = grantee.get("URI")
+            if not isinstance(uri, str):
+                continue
+            if uri.endswith("/AllUsers") or uri.endswith("/AuthenticatedUsers"):
+                return True
+        return False
 
     def _put_object_sync(
         self,
@@ -186,3 +258,8 @@ class S3ObjectStorage:
     def _is_missing_object(exc: ClientError) -> bool:
         code = str(exc.response.get("Error", {}).get("Code", ""))
         return code in {"404", "NoSuchKey", "NotFound"}
+
+    @staticmethod
+    def _is_missing_bucket_policy(exc: ClientError) -> bool:
+        code = str(exc.response.get("Error", {}).get("Code", ""))
+        return code in {"NoSuchBucketPolicy", "NoSuchPolicy", "404", "NotFound"}

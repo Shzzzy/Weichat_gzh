@@ -1,6 +1,7 @@
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Protocol
+from uuid import UUID
 
 
 class StorageError(RuntimeError):
@@ -9,6 +10,27 @@ class StorageError(RuntimeError):
 
 class ObjectNotFoundError(StorageError):
     """对象不存在。"""
+
+
+class BucketSecurityError(StorageError):
+    """Bucket 的公开访问状态无法确认或不安全。"""
+
+
+class StorageConflictError(StorageError):
+    """文件生命周期状态与当前操作冲突。"""
+
+
+class StorageIntegrityError(StorageError):
+    """对象实际内容与数据库元数据不一致。"""
+
+
+class FileInUseError(StorageError):
+    """文件仍被业务记录或其他文件引用。"""
+
+    def __init__(self, file_id: UUID, references: tuple[str, ...]) -> None:
+        self.file_id = file_id
+        self.references = references
+        super().__init__(f"文件仍被引用: {file_id}; {', '.join(references)}")
 
 
 class StorageCompensationError(StorageError):

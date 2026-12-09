@@ -1,6 +1,8 @@
 """文件存储与文件生命周期服务。"""
 
 from wechat_ops.storage.base import (
+    BucketSecurityError,
+    FileInUseError,
     ObjectMetadata,
     ObjectNotFoundError,
     ObjectStorage,
@@ -11,6 +13,8 @@ from wechat_ops.storage.validation import FileValidationError, ValidatedUpload, 
 
 __all__ = [
     "FileValidationError",
+    "FileInUseError",
+    "BucketSecurityError",
     "ObjectMetadata",
     "ObjectNotFoundError",
     "ObjectStorage",
