@@ -1,0 +1,25 @@
+from dataclasses import dataclass
+from typing import cast
+
+from fastapi import HTTPException, Request, status
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+
+from wechat_ops.rendering.service import ArticleRenderService
+from wechat_ops.storage.service import StoredFileService
+
+
+@dataclass(frozen=True, slots=True)
+class ApplicationServices:
+    session_factory: async_sessionmaker[AsyncSession]
+    file_service: StoredFileService
+    render_service: ArticleRenderService
+
+
+def get_application_services(request: Request) -> ApplicationServices:
+    services = getattr(request.app.state, "application_services", None)
+    if services is None:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="预览服务尚未初始化",
+        )
+    return cast(ApplicationServices, services)

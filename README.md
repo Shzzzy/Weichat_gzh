@@ -1,6 +1,6 @@
 # AI 微信公众号自动化运营系统
 
-当前完成 T01-T04：最小 FastAPI 应用、综合健康检查、阶段 A 数据模型与迁移、文件与模型基础设施，以及数据库可靠任务队列和文章版本持久化。公众号渲染预览、正式质检、审核通知和公众号发布尚未在本阶段实现。
+当前完成 T01-T05：最小 FastAPI 应用、综合健康检查、阶段 A 数据模型与迁移、文件与模型基础设施、可靠任务队列、文章版本持久化，以及公众号风格渲染预览。正式质检、审核通知和公众号发布尚未在本阶段实现。
 
 ## T03 能力
 
@@ -23,6 +23,17 @@
 - 重复执行同一任务返回已有版本，不创建重复版本。
 - 生成原图和处理图在上传对象前先持久化 `generation_job_id`、尝试次数和角色；失败或租约丢失后可幂等清理，已关联版本或仍被共享的资产不会被删除。
 - 本阶段仅保存 `t04-unrendered` 渲染占位；公众号预览渲染属于 T05。
+
+## T05 能力
+
+- 独立 Markdown 渲染器支持标题、段落、列表、引用、代码块、表格、封面和正文图片。
+- Markdown 转 HTML 后统一使用 Bleach 清理脚本、危险标签、事件属性和不安全 URL 协议。
+- 渲染产物使用内联样式和移动端适配，不依赖外部 CSS。
+- 正文图片只允许通过受控 API 读取，不暴露 MinIO 公共地址。
+- 空渲染版本可一次性写入 `rendered_html`、`render_hash` 和 `renderer_version`；正文、标题、摘要、快照以及已生效渲染结果继续保持不可变。
+- `GET /api/articles/{article_id}/versions/{version_id}/preview` 返回指定版本完整 HTML。
+- `GET /preview/articles/{article_id}/versions/{version_id}` 提供最小管理端预览页。
+- `GET /api/articles/{article_id}/versions/{version_id}/assets/{stored_file_id}` 校验版本归属后，通过私有存储服务读取图片。
 
 ## 本地开发
 

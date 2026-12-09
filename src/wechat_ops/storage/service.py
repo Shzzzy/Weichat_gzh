@@ -22,6 +22,7 @@ from wechat_ops.storage.base import (
     StorageCompensationError,
     StorageConflictError,
     StorageIntegrityError,
+    StoredObjectMissingError,
 )
 from wechat_ops.storage.repository import SqlAlchemyStoredFileRepository
 from wechat_ops.storage.validation import ValidatedUpload, validate_upload
@@ -273,7 +274,7 @@ class StoredFileService:
                 object_record.storage_state = StorageState.FAILED
                 object_record.failure_reason = "读取时对象不存在"
                 await session.flush()
-                raise StorageIntegrityError("对象不存在") from exc
+                raise StoredObjectMissingError("对象不存在") from exc
             reason = self._integrity_failure_reason(
                 object_record,
                 content,
@@ -301,7 +302,7 @@ class StoredFileService:
                 object_record.storage_state = StorageState.FAILED
                 object_record.failure_reason = "元数据查询时对象不存在"
                 await session.flush()
-                raise StorageIntegrityError("对象不存在") from exc
+                raise StoredObjectMissingError("对象不存在") from exc
             reason = self._metadata_failure_reason(object_record, metadata)
             if reason is not None:
                 object_record.storage_state = StorageState.FAILED

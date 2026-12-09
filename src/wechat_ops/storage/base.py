@@ -24,6 +24,10 @@ class StorageIntegrityError(StorageError):
     """对象实际内容与数据库元数据不一致。"""
 
 
+class StoredObjectMissingError(StorageIntegrityError):
+    """数据库有文件记录，但底层对象不存在。"""
+
+
 class FileInUseError(StorageError):
     """文件仍被业务记录或其他文件引用。"""
 
