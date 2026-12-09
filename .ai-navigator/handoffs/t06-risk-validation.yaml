@@ -1,0 +1,15 @@
+unit: T06
+problem: 模型可把医疗或过度概括内容错误标记为低风险并绕过后端门禁
+scope:
+  - 后端独立风险下限校验
+  - Claim 保存最终风险等级
+  - QualityFinding 记录风险提升原因
+forbidden:
+  - T07 人工审核
+  - T08 飞书通知
+  - 复杂规则引擎
+expected:
+  - 医疗内容最低为 high
+  - 研究结论绝对化最低为 high
+  - 一般绝对化或因果关系最低为 medium
+  - 普通低风险知识保持 low

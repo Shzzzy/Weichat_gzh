@@ -1,0 +1,12 @@
+unit: T06
+status: completed
+tests:
+  qa_service: 26 passed
+  full_suite: 205 passed
+quality:
+  ruff: passed
+  mypy: passed
+result:
+  - 风险下限由后端根据正文规则独立计算
+  - 最终风险用于证据可靠性、单一来源、无证据、冲突和内容风险门禁
+  - risk_escalation finding 保存模型风险、最终风险和提升原因

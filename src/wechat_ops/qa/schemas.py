@@ -6,7 +6,9 @@ from wechat_ops.models.quality import ClaimType, EvidenceRelation, RiskLevel
 class ExtractedClaim(BaseModel):
     text: str = Field(min_length=1)
     claim_type: ClaimType
-    risk_level: RiskLevel
+    risk_level: RiskLevel = Field(
+        description="模型给出的初始风险等级，后端会执行独立风险下限校验",
+    )
 
 
 class ClaimExtractionResult(BaseModel):

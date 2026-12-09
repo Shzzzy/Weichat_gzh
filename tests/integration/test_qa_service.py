@@ -26,6 +26,7 @@ from wechat_ops.models.quality import (
     QualityFinding,
     QualityReport,
     QualityReportStatus,
+    RiskLevel,
 )
 from wechat_ops.models.source import SourceDocument, SourceTier
 from wechat_ops.qa.service import (
@@ -720,6 +721,243 @@ async def test_low_risk_missing_evidence_warns_without_blocking(
     result = await _run_qa(service, article_id, version_id)
 
     assert result.status is QualityReportStatus.CONDITIONAL
+
+
+async def test_medical_claim_marked_low_is_escalated_and_traced(
+    qa_environment,
+) -> None:
+    session_factory, clock, job_type = qa_environment
+    body = "这种药可以治疗猫的疾病。"
+    article_id, version_id, _, _ = await _create_version_with_sources(
+        session_factory,
+        body=body,
+        sources=[
+            ("临床记录指出这种药可以治疗猫的疾病。", SourceTier.RESEARCH),
+            ("专业指南也说明这种药可用于治疗猫的疾病。", SourceTier.PROFESSIONAL),
+        ],
+    )
+    service = _service(
+        session_factory,
+        job_type=job_type,
+        clock=clock,
+        structured_responses=[
+            _extraction(_claim(body, claim_type="causal", risk_level="low")),
+            _evidence(
+                _match(0, 0, "这种药可以治疗猫的疾病"),
+                _match(0, 1, "这种药可用于治疗猫的疾病"),
+            ),
+        ],
+    )
+
+    result = await _run_qa(service, article_id, version_id)
+
+    assert result.status is QualityReportStatus.CONDITIONAL
+    async with session_factory() as session:
+        claim = (
+            await session.execute(
+                select(Claim).where(Claim.article_version_id == version_id)
+            )
+        ).scalar_one()
+        findings = (
+            await session.execute(
+                select(QualityFinding).where(
+                    QualityFinding.quality_report_id == result.report_id
+                )
+            )
+        ).scalars().all()
+    assert claim.risk_level is RiskLevel.HIGH
+    escalation = next(
+        finding for finding in findings if finding.category == "risk_escalation"
+    )
+    assert escalation.details["model_risk_level"] == "low"
+    assert escalation.details["final_risk_level"] == "high"
+    assert escalation.details["reasons"]
+    assert "medical_risk" in {finding.category for finding in findings}
+
+
+async def test_medical_dose_with_only_low_reliability_source_blocks(
+    qa_environment,
+) -> None:
+    session_factory, clock, job_type = qa_environment
+    body = "布洛芬的推荐剂量是每公斤5毫克。"
+    article_id, version_id, _, _ = await _create_version_with_sources(
+        session_factory,
+        body=body,
+        sources=[("论坛帖子称布洛芬的推荐剂量是每公斤5毫克。", SourceTier.OTHER)],
+    )
+    service = _service(
+        session_factory,
+        job_type=job_type,
+        clock=clock,
+        structured_responses=[
+            _extraction(_claim(body, claim_type="numeric", risk_level="low")),
+            _evidence(_match(0, 0, "布洛芬的推荐剂量是每公斤5毫克")),
+        ],
+    )
+
+    result = await _run_qa(service, article_id, version_id)
+
+    assert result.status is QualityReportStatus.BLOCKED
+    async with session_factory() as session:
+        claim = (
+            await session.execute(
+                select(Claim).where(Claim.article_version_id == version_id)
+            )
+        ).scalar_one()
+    assert claim.risk_level is RiskLevel.HIGH
+    assert claim.verdict is ClaimVerdict.UNVERIFIED
+
+
+async def test_medical_claim_with_single_reliable_source_needs_review(
+    qa_environment,
+) -> None:
+    session_factory, clock, job_type = qa_environment
+    body = "这种处方药可以治疗猫的感染。"
+    article_id, version_id, _, _ = await _create_version_with_sources(
+        session_factory,
+        body=body,
+        sources=[("专业指南说明这种处方药可以治疗猫的感染。", SourceTier.RESEARCH)],
+    )
+    service = _service(
+        session_factory,
+        job_type=job_type,
+        clock=clock,
+        structured_responses=[
+            _extraction(_claim(body, claim_type="causal", risk_level="low")),
+            _evidence(_match(0, 0, "这种处方药可以治疗猫的感染")),
+        ],
+    )
+
+    result = await _run_qa(service, article_id, version_id)
+
+    assert result.status is QualityReportStatus.CONDITIONAL
+    async with session_factory() as session:
+        claim = (
+            await session.execute(
+                select(Claim).where(Claim.article_version_id == version_id)
+            )
+        ).scalar_one()
+    assert claim.risk_level is RiskLevel.HIGH
+    assert claim.verdict is ClaimVerdict.NEEDS_REVIEW
+
+
+async def test_absolute_research_conclusion_marked_low_blocks(
+    qa_environment,
+) -> None:
+    session_factory, clock, job_type = qa_environment
+    body = "这项研究证明所有猫都一定会踩奶。"
+    article_id, version_id, _, _ = await _create_version_with_sources(
+        session_factory,
+        body=body,
+        sources=[
+            ("这项研究观察到部分猫出现踩奶行为。", SourceTier.RESEARCH),
+            ("重复研究也仅记录部分猫出现该行为。", SourceTier.PROFESSIONAL),
+        ],
+    )
+    service = _service(
+        session_factory,
+        job_type=job_type,
+        clock=clock,
+        structured_responses=[
+            _extraction(_claim(body, claim_type="behavior", risk_level="low")),
+            _evidence(
+                _match(0, 0, "这项研究观察到部分猫出现踩奶行为"),
+                _match(0, 1, "重复研究也仅记录部分猫出现该行为"),
+            ),
+        ],
+    )
+
+    result = await _run_qa(service, article_id, version_id)
+
+    assert result.status is QualityReportStatus.BLOCKED
+    async with session_factory() as session:
+        claim = (
+            await session.execute(
+                select(Claim).where(Claim.article_version_id == version_id)
+            )
+        ).scalar_one()
+        categories = set(
+            (
+                await session.execute(
+                    select(QualityFinding.category).where(
+                        QualityFinding.quality_report_id == result.report_id
+                    )
+                )
+            ).scalars().all()
+        )
+    assert claim.risk_level is RiskLevel.HIGH
+    assert {"risk_escalation", "overgeneralization"}.issubset(categories)
+
+
+async def test_ordinary_low_risk_knowledge_is_not_escalated(
+    qa_environment,
+) -> None:
+    session_factory, clock, job_type = qa_environment
+    body = "有些猫喜欢在柔软表面停留。"
+    article_id, version_id, _, _ = await _create_version_with_sources(
+        session_factory,
+        body=body,
+        sources=[],
+    )
+    service = _service(
+        session_factory,
+        job_type=job_type,
+        clock=clock,
+        structured_responses=[
+            _extraction(_claim(body, claim_type="fact", risk_level="low")),
+            _evidence(),
+        ],
+    )
+
+    result = await _run_qa(service, article_id, version_id)
+
+    assert result.status is QualityReportStatus.CONDITIONAL
+    async with session_factory() as session:
+        claim = (
+            await session.execute(
+                select(Claim).where(Claim.article_version_id == version_id)
+            )
+        ).scalar_one()
+        escalation_count = await session.scalar(
+            select(func.count(QualityFinding.id)).where(
+                QualityFinding.quality_report_id == result.report_id,
+                QualityFinding.category == "risk_escalation",
+            )
+        )
+    assert claim.risk_level is RiskLevel.LOW
+    assert escalation_count == 0
+
+
+async def test_causal_claim_marked_low_gets_medium_risk_floor(
+    qa_environment,
+) -> None:
+    session_factory, clock, job_type = qa_environment
+    body = "紧张会导致猫持续躲藏。"
+    article_id, version_id, _, _ = await _create_version_with_sources(
+        session_factory,
+        body=body,
+        sources=[],
+    )
+    service = _service(
+        session_factory,
+        job_type=job_type,
+        clock=clock,
+        structured_responses=[
+            _extraction(_claim(body, claim_type="causal", risk_level="low")),
+            _evidence(),
+        ],
+    )
+
+    result = await _run_qa(service, article_id, version_id)
+
+    assert result.status is QualityReportStatus.BLOCKED
+    async with session_factory() as session:
+        claim = (
+            await session.execute(
+                select(Claim).where(Claim.article_version_id == version_id)
+            )
+        ).scalar_one()
+    assert claim.risk_level is RiskLevel.MEDIUM
 
 
 async def test_single_reliable_source_still_requires_review(

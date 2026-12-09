@@ -49,19 +49,75 @@ _MEDICAL_TERMS = {
     "治疗",
     "治愈",
     "药物",
+    "药品",
+    "用药",
+    "喂药",
+    "停药",
     "剂量",
+    "药量",
     "疾病",
     "诊断",
     "处方",
     "抗生素",
+    "副作用",
+    "感染",
+    "炎症",
+    "呕吐",
+    "腹泻",
+    "中毒",
+    "毒性",
+    "有毒",
+    "窒息",
+    "呼吸困难",
+    "抽搐",
+    "发烧",
+    "发热",
+    "过敏",
+    "受伤",
+    "骨折",
+    "手术",
+    "疫苗",
+    "驱虫",
+    "绝育",
+    "兽医",
+    "就医",
+    "医院",
 }
 _OVERGENERALIZATION_TERMS = {
     "所有",
     "一定",
     "绝对",
     "百分百",
+    "100%",
     "证明",
     "必然",
+    "任何",
+    "总是",
+    "从不",
+    "从来",
+    "永远",
+    "全都",
+    "无一例外",
+}
+_RESEARCH_TERMS = {
+    "研究",
+    "论文",
+    "实验",
+    "调查",
+    "数据显示",
+    "统计",
+}
+_CAUSAL_TERMS = {
+    "导致",
+    "引起",
+    "造成",
+    "致使",
+    "引发",
+}
+_RISK_ORDER = {
+    RiskLevel.LOW: 0,
+    RiskLevel.MEDIUM: 1,
+    RiskLevel.HIGH: 2,
 }
 
 
@@ -108,6 +164,8 @@ class _EvaluatedClaim:
     extraction: ExtractedClaim
     location: dict[str, object]
     claim_hash: str
+    final_risk_level: RiskLevel
+    risk_escalation_reasons: tuple[str, ...]
     verdict: ClaimVerdict
     evidence_links: tuple[_EvidenceLink, ...] = ()
 
@@ -708,6 +766,58 @@ class ArticleQAService:
                 for source in source_rows
             ]
 
+    @staticmethod
+    def _assess_claim_risk(
+        claim: ExtractedClaim,
+    ) -> tuple[RiskLevel, tuple[str, ...]]:
+        text = claim.text
+        ranked_floors: list[tuple[RiskLevel, str]] = []
+        medical_terms = sorted(term for term in _MEDICAL_TERMS if term in text)
+        overgeneralization_terms = sorted(
+            term for term in _OVERGENERALIZATION_TERMS if term in text
+        )
+        research_terms = sorted(term for term in _RESEARCH_TERMS if term in text)
+        causal_terms = sorted(term for term in _CAUSAL_TERMS if term in text)
+
+        if medical_terms:
+            ranked_floors.append(
+                (
+                    RiskLevel.HIGH,
+                    "涉及可能直接影响宠物健康的医疗内容："
+                    + "、".join(medical_terms),
+                )
+            )
+        if overgeneralization_terms and research_terms:
+            ranked_floors.append(
+                (
+                    RiskLevel.HIGH,
+                    "研究结论包含绝对化或过度概括表达："
+                    + "、".join(
+                        sorted(set(overgeneralization_terms + research_terms))
+                    ),
+                )
+            )
+        elif overgeneralization_terms:
+            ranked_floors.append(
+                (
+                    RiskLevel.MEDIUM,
+                    "包含绝对化表达：" + "、".join(overgeneralization_terms),
+                )
+            )
+        if claim.claim_type is ClaimType.CAUSAL or causal_terms:
+            causal_reason = "因果关系主张"
+            if causal_terms:
+                causal_reason += "：" + "、".join(causal_terms)
+            ranked_floors.append((RiskLevel.MEDIUM, causal_reason))
+
+        final_risk = claim.risk_level
+        for minimum_risk, _ in ranked_floors:
+            if _RISK_ORDER[minimum_risk] > _RISK_ORDER[final_risk]:
+                final_risk = minimum_risk
+        if _RISK_ORDER[final_risk] <= _RISK_ORDER[claim.risk_level]:
+            return final_risk, ()
+        return final_risk, tuple(reason for _, reason in ranked_floors)
+
     def _validate_claims(
         self,
         version: ArticleVersion,
@@ -741,11 +851,14 @@ class ArticleQAService:
             if claim_hash in seen_hashes:
                 continue
             seen_hashes.add(claim_hash)
+            final_risk_level, risk_escalation_reasons = self._assess_claim_risk(item)
             claims.append(
                 _EvaluatedClaim(
                     extraction=item,
                     location=location,
                     claim_hash=claim_hash,
+                    final_risk_level=final_risk_level,
+                    risk_escalation_reasons=risk_escalation_reasons,
                     verdict=(
                         ClaimVerdict.NOT_APPLICABLE
                         if item.claim_type is ClaimType.OPINION
@@ -815,7 +928,7 @@ class ArticleQAService:
                 verdict = ClaimVerdict.CONFLICTED
             elif support_sources:
                 distinct = tuple(support_sources.values())
-                if claim.extraction.risk_level in {RiskLevel.MEDIUM, RiskLevel.HIGH}:
+                if claim.final_risk_level in {RiskLevel.MEDIUM, RiskLevel.HIGH}:
                     reliable_sources = tuple(
                         source
                         for source in distinct
@@ -840,6 +953,8 @@ class ArticleQAService:
                     extraction=claim.extraction,
                     location=claim.location,
                     claim_hash=claim.claim_hash,
+                    final_risk_level=claim.final_risk_level,
+                    risk_escalation_reasons=claim.risk_escalation_reasons,
                     verdict=verdict,
                     evidence_links=tuple(evidence_links),
                 )
@@ -852,7 +967,26 @@ class ArticleQAService:
     ) -> list[_Finding]:
         findings: list[_Finding] = []
         for index, claim in enumerate(claims):
-            risk = claim.extraction.risk_level
+            risk = claim.final_risk_level
+            if claim.risk_escalation_reasons:
+                findings.append(
+                    _Finding(
+                        claim_index=index,
+                        category="risk_escalation",
+                        severity=QualitySeverity.INFO,
+                        location=claim.location,
+                        message=(
+                            "后端将主张风险等级从 "
+                            f"{claim.extraction.risk_level.value} 提升为 {risk.value}"
+                        ),
+                        recommended_action="按照提升后的风险等级继续核查和人工复核",
+                        details={
+                            "model_risk_level": claim.extraction.risk_level.value,
+                            "final_risk_level": risk.value,
+                            "reasons": list(claim.risk_escalation_reasons),
+                        },
+                    )
+                )
             message: str | None = None
             severity = QualitySeverity.WARNING
             category = "claim_verification"
@@ -906,7 +1040,8 @@ class ArticleQAService:
                         ),
                         details={
                             "verdict": claim.verdict.value,
-                            "risk_level": claim.extraction.risk_level.value,
+                            "risk_level": risk.value,
+                            "model_risk_level": claim.extraction.risk_level.value,
                         },
                         target_relation=target_relation,
                     )
@@ -1066,7 +1201,7 @@ class ArticleQAService:
                         claim_text=evaluated_claim.extraction.text,
                         claim_type=evaluated_claim.extraction.claim_type,
                         location=evaluated_claim.location,
-                        risk_level=evaluated_claim.extraction.risk_level,
+                        risk_level=evaluated_claim.final_risk_level,
                         claim_hash=evaluated_claim.claim_hash,
                         verdict=evaluated_claim.verdict,
                     )

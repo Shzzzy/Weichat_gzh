@@ -1,2 +1,4 @@
 {"event":"resumed","unit":"T06","summary":"从 T05 验收提交继续实现独立 QA 服务","recorded_at":"2026-12-09"}
 {"event":"verified","unit":"T06","summary":"199 项完整测试通过，迁移往返、Ruff、Mypy 和 Docker 健康检查通过","recorded_at":"2026-12-09"}
+{"event":"review_fix","unit":"T06","summary":"增加后端风险下限校验并为风险提升生成可追溯 QualityFinding","recorded_at":"2026-12-09"}
+{"event":"verified","unit":"T06","summary":"205 项完整测试通过，Ruff、Mypy、Docker 健康检查和实际风险提升 API 案例通过","recorded_at":"2026-12-09"}
