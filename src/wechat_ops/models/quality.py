@@ -12,6 +12,7 @@ from sqlalchemy import (
     Text,
     UniqueConstraint,
     func,
+    text,
 )
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
@@ -42,15 +43,21 @@ class RiskLevel(StrEnum):
 class ClaimVerdict(StrEnum):
     PENDING = "pending"
     SUPPORTED = "supported"
+    PARTIALLY_SUPPORTED = "partially_supported"
     CONFLICTED = "conflicted"
     UNSUPPORTED = "unsupported"
+    UNVERIFIED = "unverified"
     NEEDS_REVIEW = "needs_review"
+    NOT_APPLICABLE = "not_applicable"
 
 
 class EvidenceRelation(StrEnum):
     SUPPORTS = "supports"
+    PARTIALLY_SUPPORTS = "partially_supports"
+    DOES_NOT_SUPPORT = "does_not_support"
     CONTRADICTS = "contradicts"
     CONTEXT = "context"
+    UNVERIFIED = "unverified"
 
 
 class QualityReportStatus(StrEnum):
@@ -129,6 +136,17 @@ class Claim(UUIDPrimaryKeyMixin, TimestampMixin, Base):
 class ClaimEvidence(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     __tablename__ = "claim_evidence"
     __table_args__ = (
+        UniqueConstraint(
+            "article_id",
+            "id",
+            name="uq_claim_evidence_article_id_id",
+        ),
+        UniqueConstraint(
+            "article_id",
+            "claim_id",
+            "id",
+            name="uq_claim_evidence_article_claim_id_id",
+        ),
         ForeignKeyConstraint(
             ["article_id", "claim_id"],
             ["claims.article_id", "claims.id"],
@@ -183,12 +201,28 @@ class QualityReport(UUIDPrimaryKeyMixin, Base):
             "run_no",
             name="uq_quality_reports_version_run_no",
         ),
+        UniqueConstraint(
+            "article_id",
+            "id",
+            name="uq_quality_reports_article_id_id",
+        ),
         CheckConstraint(
             "snapshot_hash ~ '^[0-9a-f]{64}$'",
             name="snapshot_hash_format",
         ),
+        ForeignKeyConstraint(
+            ["article_id", "article_version_id"],
+            ["article_versions.article_id", "article_versions.id"],
+            name="fk_quality_reports_article_version_same_article",
+            ondelete="RESTRICT",
+        ),
     )
 
+    article_id: Mapped[UUID] = mapped_column(
+        ForeignKey("articles.id", ondelete="RESTRICT"),
+        nullable=False,
+        index=True,
+    )
     article_version_id: Mapped[UUID] = mapped_column(
         ForeignKey("article_versions.id", ondelete="RESTRICT"),
         nullable=False,
@@ -214,13 +248,44 @@ class QualityReport(UUIDPrimaryKeyMixin, Base):
         DateTime(timezone=True),
         nullable=True,
     )
+    error_message: Mapped[str | None] = mapped_column(Text, nullable=True)
+    model_metadata: Mapped[dict[str, object]] = mapped_column(
+        JSONB,
+        nullable=False,
+        default=dict,
+        server_default=text("'{}'::jsonb"),
+    )
 
 
 class QualityFinding(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     __tablename__ = "quality_findings"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["article_id", "quality_report_id"],
+            ["quality_reports.article_id", "quality_reports.id"],
+            name="fk_quality_findings_report_same_article",
+            ondelete="RESTRICT",
+        ),
+        ForeignKeyConstraint(
+            ["article_id", "claim_id"],
+            ["claims.article_id", "claims.id"],
+            name="fk_quality_findings_claim_same_article",
+            ondelete="RESTRICT",
+        ),
+        ForeignKeyConstraint(
+            ["article_id", "claim_id", "claim_evidence_id"],
+            ["claim_evidence.article_id", "claim_evidence.claim_id", "claim_evidence.id"],
+            name="fk_quality_findings_evidence_same_claim",
+            ondelete="RESTRICT",
+        ),
+    )
 
+    article_id: Mapped[UUID] = mapped_column(
+        ForeignKey("articles.id", ondelete="RESTRICT"),
+        nullable=False,
+        index=True,
+    )
     quality_report_id: Mapped[UUID] = mapped_column(
-        ForeignKey("quality_reports.id", ondelete="RESTRICT"),
         nullable=False,
         index=True,
     )
@@ -228,6 +293,22 @@ class QualityFinding(UUIDPrimaryKeyMixin, TimestampMixin, Base):
         ForeignKey("claims.id", ondelete="RESTRICT"),
         nullable=True,
         index=True,
+    )
+    claim_evidence_id: Mapped[UUID | None] = mapped_column(
+        nullable=True,
+        index=True,
+    )
+    location: Mapped[dict[str, object]] = mapped_column(
+        JSONB,
+        nullable=False,
+        default=dict,
+        server_default=text("'{}'::jsonb"),
+    )
+    details: Mapped[dict[str, object]] = mapped_column(
+        JSONB,
+        nullable=False,
+        default=dict,
+        server_default=text("'{}'::jsonb"),
     )
     category: Mapped[str] = mapped_column(String(64), nullable=False)
     severity: Mapped[QualitySeverity] = mapped_column(

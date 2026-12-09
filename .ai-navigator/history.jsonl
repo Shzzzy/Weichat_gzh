@@ -1,0 +1,2 @@
+{"event":"resumed","unit":"T06","summary":"从 T05 验收提交继续实现独立 QA 服务","recorded_at":"2026-12-09"}
+{"event":"verified","unit":"T06","summary":"199 项完整测试通过，迁移往返、Ruff、Mypy 和 Docker 健康检查通过","recorded_at":"2026-12-09"}

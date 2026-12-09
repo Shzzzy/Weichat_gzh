@@ -1,6 +1,6 @@
 # AI 微信公众号自动化运营系统
 
-当前完成 T01-T05：最小 FastAPI 应用、综合健康检查、阶段 A 数据模型与迁移、文件与模型基础设施、可靠任务队列、文章版本持久化，以及公众号风格渲染预览。正式质检、审核通知和公众号发布尚未在本阶段实现。
+当前完成 T01-T06：最小 FastAPI 应用、综合健康检查、阶段 A 数据模型与迁移、文件与模型基础设施、可靠任务队列、文章版本持久化、公众号风格渲染预览，以及独立 QA 质量核查。审核通知和公众号发布尚未在本阶段实现。
 
 ## T03 能力
 
@@ -34,6 +34,16 @@
 - `GET /api/articles/{article_id}/versions/{version_id}/preview` 返回指定版本完整 HTML。
 - `GET /preview/articles/{article_id}/versions/{version_id}` 提供最小管理端预览页。
 - `GET /api/articles/{article_id}/versions/{version_id}/assets/{stored_file_id}` 校验版本归属后，通过私有存储服务读取图片。
+
+## T06 能力
+
+- 独立 QA 服务只接收明确的 `article_id` 和 `version_id`，重新读取不可变文章版本、`snapshot_hash`、来源关联和来源原文。
+- 主张由独立结构化模型调用从文章正文抽取，必须能在正文中定位；观点和事实分别记录，观点不参与事实成立判断。
+- 证据匹配逐条保存实际 `source_document_id`、原文引用、引用位置、关系、核验说明和一致性判断，冲突、部分支持、不支持及无法验证分别记录。
+- QA 规则会阻断无证据关键事实、证据不匹配、来源冲突、高风险医疗表述和明显过度概括；单一可靠来源的中高风险事实进入人工复核警告。
+- `quality_reports`、`quality_findings`、`claims` 和 `claim_evidence` 按文章、版本和报告保持可追溯；文章、版本或报告跨文章关联受 PostgreSQL 复合外键约束。
+- QA 任务复用现有 `jobs`、任务事件、租约、自动续租和 fencing；旧 Worker 失去租约后不能写主张、证据或最终报告。
+- `GET /api/articles/{article_id}/versions/{version_id}/qa-reports` 返回指定版本的 QA 历史、问题、主张和证据关联标识。
 
 ## 本地开发
 
@@ -89,7 +99,7 @@ uv run alembic check
 docker compose run --rm api alembic upgrade head
 ```
 
-迁移会创建文章、版本、来源、证据、质检、审核、任务、通知和审计历史表，并通过数据库触发器保护不可变内容与历史记录。T03 迁移额外增加共享对象、业务文件引用、删除任务和图片派生链。
+迁移会创建文章、版本、来源、证据、质检、审核、任务、通知和审计历史表，并通过数据库触发器保护不可变内容与历史记录。T03 迁移额外增加共享对象、业务文件引用、删除任务和图片派生链。T06 迁移扩展 QA 主张与证据结论枚举，并增加报告、主张和证据的同文章约束。
 
 ## 测试
 

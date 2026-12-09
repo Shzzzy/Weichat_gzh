@@ -23,6 +23,7 @@ from wechat_ops.models.quality import (
     ClaimType,
     ClaimVerdict,
     EvidenceRelation,
+    QualityFinding,
     QualityReport,
     RiskLevel,
 )
@@ -494,8 +495,9 @@ async def test_source_snapshot_is_immutable(db_session) -> None:
 
 
 async def test_quality_report_history_cannot_be_deleted(db_session) -> None:
-    _, version = await _create_article_with_version(db_session)
+    article, version = await _create_article_with_version(db_session)
     report = QualityReport(
+        article_id=article.id,
         article_version_id=version.id,
         run_no=1,
         snapshot_hash=HASH_A,
@@ -511,6 +513,91 @@ async def test_quality_report_history_cannot_be_deleted(db_session) -> None:
     with pytest.raises(DBAPIError, match="quality report history is append-only"):
         async with db_session.begin_nested():
             await db_session.execute(delete(QualityReport).where(QualityReport.id == report.id))
+
+
+async def test_quality_finding_cannot_reference_report_from_another_article(
+    db_session,
+) -> None:
+    article_one, version_one = await _create_article_with_version(db_session)
+    article_two, _ = await _create_article_with_version(db_session)
+    report_one = QualityReport(
+        article_id=article_one.id,
+        article_version_id=version_one.id,
+        run_no=1,
+        snapshot_hash=HASH_A,
+        status="passed",
+        rule_version="qa-v1",
+        summary="通过",
+        started_at=datetime.now(UTC),
+        completed_at=datetime.now(UTC),
+    )
+    db_session.add(report_one)
+    await db_session.flush()
+    invalid_finding = QualityFinding(
+        article_id=article_two.id,
+        quality_report_id=report_one.id,
+        claim_id=None,
+        claim_evidence_id=None,
+        location={},
+        details={},
+        category="cross_article",
+        severity="warning",
+        message="跨文章报告",
+        recommended_action="拒绝",
+    )
+    db_session.add(invalid_finding)
+
+    with pytest.raises(IntegrityError):
+        async with db_session.begin_nested():
+            await db_session.flush()
+
+
+async def test_quality_finding_evidence_must_belong_to_linked_claim(
+    db_session,
+) -> None:
+    article, version = await _create_article_with_version(db_session)
+    source = await _create_source(db_session, article, "8")
+    claim_one = await _create_claim(db_session, article, version, "9")
+    claim_two = await _create_claim(db_session, article, version, "a")
+    evidence_for_claim_two = ClaimEvidence(
+        article_id=article.id,
+        claim_id=claim_two.id,
+        source_document_id=source.id,
+        evidence_text="来源原文-8",
+        source_locator={},
+        relation=EvidenceRelation.SUPPORTS,
+        verification_note="仅属于第二个主张",
+    )
+    report = QualityReport(
+        article_id=article.id,
+        article_version_id=version.id,
+        run_no=1,
+        snapshot_hash=HASH_A,
+        status="conditional",
+        rule_version="qa-v1",
+        summary="警告",
+        started_at=datetime.now(UTC),
+        completed_at=datetime.now(UTC),
+    )
+    db_session.add_all([evidence_for_claim_two, report])
+    await db_session.flush()
+    invalid_finding = QualityFinding(
+        article_id=article.id,
+        quality_report_id=report.id,
+        claim_id=claim_one.id,
+        claim_evidence_id=evidence_for_claim_two.id,
+        location={},
+        details={},
+        category="cross_claim_evidence",
+        severity="warning",
+        message="证据不属于该主张",
+        recommended_action="拒绝",
+    )
+    db_session.add(invalid_finding)
+
+    with pytest.raises(IntegrityError):
+        async with db_session.begin_nested():
+            await db_session.flush()
 
 
 async def test_review_history_cannot_be_deleted(db_session) -> None:

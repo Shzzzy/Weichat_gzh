@@ -12,6 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine, async_sessionmaker, create_async
 
 from wechat_ops.api.dependencies import ApplicationServices
 from wechat_ops.api.previews import api_router, page_router
+from wechat_ops.api.qa_reports import qa_report_router
 from wechat_ops.config import Settings, get_settings
 from wechat_ops.health import (
     ApplicationProbe,
@@ -133,6 +134,7 @@ def create_app(
     app.state.health_service = active_health_service
     app.state.application_services = active_application_services
     app.include_router(api_router)
+    app.include_router(qa_report_router)
     app.include_router(page_router)
 
     @app.get("/healthz")
