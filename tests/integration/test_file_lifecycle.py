@@ -1,6 +1,7 @@
 import asyncio
 import hashlib
 import io
+from dataclasses import replace
 from datetime import UTC, datetime
 from uuid import uuid4
 
@@ -39,6 +40,38 @@ def _png_bytes(color: tuple[int, int, int] = (10, 120, 220)) -> bytes:
     marker.add_text("test_id", uuid4().hex)
     Image.new("RGB", (12, 12), color).save(buffer, format="PNG", pnginfo=marker)
     return buffer.getvalue()
+
+
+_UNSET = object()
+
+
+class MetadataOverrideStorage(MemoryObjectStorage):
+    def __init__(
+        self,
+        *,
+        sha256: object = _UNSET,
+        size_bytes: object = _UNSET,
+        content_type: object = _UNSET,
+    ) -> None:
+        super().__init__()
+        self._sha256_override = sha256
+        self._size_override = size_bytes
+        self._content_type_override = content_type
+
+    async def stat_object(self, object_key: str):
+        metadata = await super().stat_object(object_key)
+        return replace(
+            metadata,
+            sha256=(metadata.sha256 if self._sha256_override is _UNSET else self._sha256_override),
+            size_bytes=(
+                metadata.size_bytes if self._size_override is _UNSET else self._size_override
+            ),
+            content_type=(
+                metadata.content_type
+                if self._content_type_override is _UNSET
+                else self._content_type_override
+            ),
+        )
 
 
 @pytest_asyncio.fixture
@@ -424,6 +457,85 @@ async def test_recovery_rejects_metadata_mismatch(
 
     assert recovered.storage_state is StorageState.FAILED
     assert "校验" in (recovered.failure_reason or "")
+
+
+@pytest.mark.parametrize(
+    ("storage_overrides", "expected_reason"),
+    [
+        ({"sha256": "0" * 64}, "metadata SHA-256"),
+        ({"sha256": None}, "metadata SHA-256"),
+        ({"size_bytes": 9_999_999}, "metadata size"),
+        ({"content_type": "application/octet-stream"}, "metadata content type"),
+    ],
+)
+async def test_recovery_requires_all_object_metadata(
+    migrated_database: str,
+    storage_overrides: dict[str, object],
+    expected_reason: str,
+) -> None:
+    engine = create_async_engine(migrated_database)
+    session_factory = async_sessionmaker(engine, expire_on_commit=False)
+    repository = SqlAlchemyStoredFileRepository(session_factory)
+    storage = MetadataOverrideStorage(**storage_overrides)
+    service = StoredFileService(
+        repository=repository,
+        storage=storage,
+        max_upload_bytes=2 * 1024 * 1024,
+    )
+    content = _png_bytes((50, 70, 90))
+    sha256 = hashlib.sha256(content).hexdigest()
+    object_record = await repository.get_or_create_object(
+        object_key=f"files/test/{sha256}.png",
+        sha256=sha256,
+        mime_type="image/png",
+        size_bytes=len(content),
+    )
+    await storage.put_object(
+        object_record.object_key,
+        content,
+        content_type="image/png",
+        sha256=sha256,
+    )
+
+    recovered = await service.recover_object(object_record.id)
+
+    assert recovered.storage_state is StorageState.FAILED
+    assert expected_reason in (recovered.failure_reason or "")
+    await engine.dispose()
+
+
+async def test_recovery_accepts_matching_content_and_metadata(
+    migrated_database: str,
+) -> None:
+    engine = create_async_engine(migrated_database)
+    session_factory = async_sessionmaker(engine, expire_on_commit=False)
+    repository = SqlAlchemyStoredFileRepository(session_factory)
+    storage = MetadataOverrideStorage()
+    service = StoredFileService(
+        repository=repository,
+        storage=storage,
+        max_upload_bytes=2 * 1024 * 1024,
+    )
+    content = _png_bytes((51, 71, 91))
+    sha256 = hashlib.sha256(content).hexdigest()
+    object_record = await repository.get_or_create_object(
+        object_key=f"files/test/{sha256}.png",
+        sha256=sha256,
+        mime_type="image/png",
+        size_bytes=len(content),
+    )
+    await storage.put_object(
+        object_record.object_key,
+        content,
+        content_type="image/png",
+        sha256=sha256,
+    )
+
+    recovered = await service.recover_object(object_record.id)
+
+    assert recovered.storage_state is StorageState.READY
+    assert recovered.failure_reason is None
+    await engine.dispose()
 
 
 async def test_upload_and_recovery_serialize_on_object_lock(

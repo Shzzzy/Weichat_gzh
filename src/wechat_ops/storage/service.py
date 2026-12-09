@@ -156,6 +156,7 @@ class StoredFileService:
                 raise RuntimeError(f"存储对象尚未就绪: {object_record.storage_state.value}")
             try:
                 content = await self._storage.get_object(object_record.object_key)
+                metadata = await self._storage.stat_object(object_record.object_key)
             except ObjectNotFoundError as exc:
                 object_record.storage_state = StorageState.FAILED
                 object_record.failure_reason = "读取时对象不存在"
@@ -164,7 +165,7 @@ class StoredFileService:
             reason = self._integrity_failure_reason(
                 object_record,
                 content,
-                content_type=object_record.mime_type,
+                metadata,
             )
             if reason is not None:
                 object_record.storage_state = StorageState.FAILED
@@ -189,12 +190,8 @@ class StoredFileService:
                 object_record.failure_reason = "元数据查询时对象不存在"
                 await session.flush()
                 raise StorageIntegrityError("对象不存在") from exc
-            if (
-                metadata.sha256 != object_record.sha256
-                or metadata.size_bytes != object_record.size_bytes
-                or metadata.content_type != object_record.mime_type
-            ):
-                reason = "对象元数据与数据库不一致"
+            reason = self._metadata_failure_reason(object_record, metadata)
+            if reason is not None:
                 object_record.storage_state = StorageState.FAILED
                 object_record.failure_reason = reason
                 await session.flush()
@@ -385,24 +382,37 @@ class StoredFileService:
         reason = self._integrity_failure_reason(
             object_record,
             content,
-            content_type=metadata.content_type,
+            metadata,
         )
         return reason is None, reason
 
-    @staticmethod
+    @classmethod
     def _integrity_failure_reason(
+        cls,
         object_record: StoredObject,
         content: bytes,
-        *,
-        content_type: str,
+        metadata: ObjectMetadata,
     ) -> str | None:
         actual_sha256 = hashlib.sha256(content).hexdigest()
         if actual_sha256 != object_record.sha256:
             return "对象内容 SHA-256 校验失败"
         if len(content) != object_record.size_bytes:
             return "对象内容大小校验失败"
-        if content_type != object_record.mime_type:
-            return "对象 MIME 校验失败"
+        return cls._metadata_failure_reason(object_record, metadata)
+
+    @staticmethod
+    def _metadata_failure_reason(
+        object_record: StoredObject,
+        metadata: ObjectMetadata,
+    ) -> str | None:
+        if metadata.sha256 is None:
+            return "对象 metadata SHA-256 缺失"
+        if metadata.sha256 != object_record.sha256:
+            return "对象 metadata SHA-256 校验失败"
+        if metadata.size_bytes != object_record.size_bytes:
+            return "对象 metadata size 校验失败"
+        if metadata.content_type != object_record.mime_type:
+            return "对象 metadata content type 校验失败"
         return None
 
     async def _business_references(
