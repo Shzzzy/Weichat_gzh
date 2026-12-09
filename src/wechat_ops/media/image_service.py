@@ -1,6 +1,6 @@
 from dataclasses import dataclass
 
-from wechat_ops.media.image_processor import ImageInfo, ImageProcessor
+from wechat_ops.media.image_processor import ImageInfo, ImageProcessor, ProcessedImage
 from wechat_ops.models.file import StoredFile
 from wechat_ops.storage.service import StoredFileService
 
@@ -10,6 +10,7 @@ class ImageIngestionResult:
     original: StoredFile
     processed: StoredFile
     info: ImageInfo
+    processed_image: ProcessedImage
 
 
 class ImageIngestionService:
@@ -50,6 +51,7 @@ class ImageIngestionService:
             original=original,
             processed=processed,
             info=info,
+            processed_image=processed_image,
         )
 
     @staticmethod

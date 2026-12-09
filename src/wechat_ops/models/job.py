@@ -2,7 +2,16 @@ from datetime import datetime
 from enum import StrEnum
 from uuid import UUID
 
-from sqlalchemy import DateTime, ForeignKey, Integer, String, Text, UniqueConstraint, func
+from sqlalchemy import (
+    CheckConstraint,
+    DateTime,
+    ForeignKey,
+    Integer,
+    String,
+    Text,
+    UniqueConstraint,
+    func,
+)
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -25,6 +34,18 @@ class Job(UUIDPrimaryKeyMixin, TimestampMixin, Base):
             "job_type",
             "idempotency_key",
             name="uq_jobs_type_idempotency_key",
+        ),
+        CheckConstraint("attempt_count >= 0", name="nonnegative_attempt_count"),
+        CheckConstraint("max_attempts > 0", name="positive_max_attempts"),
+        CheckConstraint("attempt_count <= max_attempts", name="attempt_limit"),
+        CheckConstraint(
+            "(status = 'running' AND locked_by IS NOT NULL "
+            "AND locked_at IS NOT NULL AND lease_expires_at IS NOT NULL "
+            "AND lease_token IS NOT NULL) "
+            "OR (status <> 'running' AND locked_by IS NULL "
+            "AND locked_at IS NULL AND lease_expires_at IS NULL "
+            "AND lease_token IS NULL)",
+            name="lease_fields_consistent",
         ),
     )
 
@@ -61,6 +82,16 @@ class Job(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     )
     locked_by: Mapped[str | None] = mapped_column(String(255), nullable=True)
     locked_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+    )
+    lease_expires_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+        index=True,
+    )
+    lease_token: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    heartbeat_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True),
         nullable=True,
     )

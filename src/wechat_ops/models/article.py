@@ -132,6 +132,12 @@ class ArticleVersion(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     snapshot_hash: Mapped[str] = mapped_column(String(64), nullable=False)
     render_hash: Mapped[str] = mapped_column(String(64), nullable=False)
     renderer_version: Mapped[str] = mapped_column(String(64), nullable=False)
+    generation_job_id: Mapped[UUID | None] = mapped_column(
+        ForeignKey("jobs.id", ondelete="RESTRICT"),
+        nullable=True,
+        unique=True,
+        index=True,
+    )
     production_status: Mapped[ProductionStatus] = mapped_column(
         enum_type(ProductionStatus, "production_status_enum"),
         nullable=False,
