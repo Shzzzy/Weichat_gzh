@@ -29,6 +29,7 @@ _HTML_HEADERS = {
     ),
     "X-Content-Type-Options": "nosniff",
 }
+_ALLOWED_IMAGE_MIME_TYPES = frozenset({"image/png", "image/jpeg", "image/webp"})
 
 
 async def _render_html(
@@ -113,6 +114,11 @@ async def preview_asset(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail="图片文件尚未就绪",
         ) from exc
+    if stored_file.mime_type not in _ALLOWED_IMAGE_MIME_TYPES:
+        raise HTTPException(
+            status_code=status.HTTP_415_UNSUPPORTED_MEDIA_TYPE,
+            detail="文件不是受支持的图片类型",
+        )
     return Response(
         content=content,
         media_type=stored_file.mime_type,
