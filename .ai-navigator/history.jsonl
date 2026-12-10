@@ -8,3 +8,5 @@
 {"event":"verified","unit":"T07 Task 1","summary":"219 项完整测试通过，阻塞任务在停止期间完成持久化且下一任务保持 queued","recorded_at":"2026-12-10"}
 {"event":"task_completed","unit":"T07 Task 2","summary":"Review 数据模型、复合外键、QA 报告绑定、警告确认和不可变触发器完成","recorded_at":"2026-12-10"}
 {"event":"verified","unit":"T07 Task 2","summary":"236 项完整测试通过，历史 Review 回填和迁移 downgrade/upgrade 往返成功","recorded_at":"2026-12-10"}
+{"event":"review_fix","unit":"T07 Task 2","summary":"冻结被 Review 引用的 QualityReport 和 QualityFinding，并增加报告级 advisory lock","recorded_at":"2026-12-10"}
+{"event":"verified","unit":"T07 Task 2","summary":"246 项完整测试通过，审核后报告与 Finding 直接修改/删除均被数据库拒绝","recorded_at":"2026-12-10"}

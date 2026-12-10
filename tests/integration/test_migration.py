@@ -71,7 +71,12 @@ async def test_review_schema_is_bound_to_version_and_quality_report(db_session) 
                 SELECT event_object_table, trigger_name
                 FROM information_schema.triggers
                 WHERE trigger_schema = current_schema()
-                  AND event_object_table IN ('reviews', 'article_versions')
+                  AND event_object_table IN (
+                      'reviews',
+                      'article_versions',
+                      'quality_reports',
+                      'quality_findings'
+                  )
                 """
             )
         )
@@ -97,6 +102,14 @@ async def test_review_schema_is_bound_to_version_and_quality_report(db_session) 
     assert (
         "article_versions",
         "trg_article_versions_audit_review_binding",
+    ) in trigger_names
+    assert (
+        "quality_reports",
+        "trg_quality_reports_a_reviewed_immutable",
+    ) in trigger_names
+    assert (
+        "quality_findings",
+        "trg_quality_findings_a_reviewed_immutable",
     ) in trigger_names
 
 

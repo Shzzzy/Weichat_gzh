@@ -59,6 +59,7 @@
 - Review 已通过复合外键和触发器绑定文章、当前版本、snapshot 和对应 QualityReport。
 - CONDITIONAL 审核通过记录必须确认该 QA 报告的全部 WARNING Finding；直接 SQL 无法绕过。
 - Review 历史记录禁止更新和删除；文章 audit_status 进入 approved、returned 或 rejected 前必须存在匹配 Review。
+- Review 创建后，绑定的 QualityReport 最终状态、版本、snapshot 及全部 Findings 被冻结；未被 Review 引用的报告仍可由 QA 流程正常写入。
 
 ## 本地开发
 

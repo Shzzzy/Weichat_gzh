@@ -131,6 +131,25 @@ def _review(
     )
 
 
+async def _persist_review(
+    session,
+    article: Article,
+    version: ArticleVersion,
+    report: QualityReport,
+    *,
+    acknowledged_finding_ids: list[str] | None = None,
+) -> Review:
+    review = _review(
+        article,
+        version,
+        report,
+        acknowledged_finding_ids=acknowledged_finding_ids,
+    )
+    session.add(review)
+    await session.flush()
+    return review
+
+
 async def test_review_binds_same_article_version_and_report(db_session) -> None:
     article, version = await _create_article_version(db_session)
     report = await _create_report(
@@ -487,3 +506,266 @@ async def test_new_legacy_review_insert_is_rejected(db_session) -> None:
     with pytest.raises(DBAPIError, match="legacy"):
         async with db_session.begin_nested():
             await db_session.flush()
+
+
+async def test_unreviewed_running_report_can_continue_writing_findings(
+    db_session,
+) -> None:
+    article, version = await _create_article_version(db_session)
+    report = await _create_report(
+        db_session,
+        article,
+        version,
+        status=QualityReportStatus.RUNNING,
+    )
+
+    finding = await _create_finding(
+        db_session,
+        report,
+        severity=QualitySeverity.WARNING,
+    )
+
+    assert finding.quality_report_id == report.id
+
+
+async def test_reviewed_report_status_cannot_change(db_session) -> None:
+    article, version = await _create_article_version(db_session)
+    report = await _create_report(
+        db_session,
+        article,
+        version,
+        status=QualityReportStatus.PASSED,
+    )
+    await _persist_review(db_session, article, version, report)
+
+    with pytest.raises(DBAPIError, match="reviewed quality report"):
+        async with db_session.begin_nested():
+            await db_session.execute(
+                update(QualityReport)
+                .where(QualityReport.id == report.id)
+                .values(status=QualityReportStatus.BLOCKED)
+            )
+
+
+async def test_reviewed_report_snapshot_cannot_change(db_session) -> None:
+    article, version = await _create_article_version(db_session)
+    report = await _create_report(
+        db_session,
+        article,
+        version,
+        status=QualityReportStatus.PASSED,
+    )
+    await _persist_review(db_session, article, version, report)
+
+    with pytest.raises(DBAPIError, match="reviewed quality report"):
+        async with db_session.begin_nested():
+            await db_session.execute(
+                update(QualityReport)
+                .where(QualityReport.id == report.id)
+                .values(snapshot_hash=HASH_B)
+            )
+
+
+async def test_reviewed_report_cannot_be_deleted(db_session) -> None:
+    article, version = await _create_article_version(db_session)
+    report = await _create_report(
+        db_session,
+        article,
+        version,
+        status=QualityReportStatus.PASSED,
+    )
+    await _persist_review(db_session, article, version, report)
+
+    with pytest.raises(DBAPIError):
+        async with db_session.begin_nested():
+            await db_session.execute(
+                delete(QualityReport).where(QualityReport.id == report.id)
+            )
+
+
+async def test_reviewed_report_rejects_new_warning_finding(db_session) -> None:
+    article, version = await _create_article_version(db_session)
+    report = await _create_report(
+        db_session,
+        article,
+        version,
+        status=QualityReportStatus.CONDITIONAL,
+    )
+    warning = await _create_finding(
+        db_session,
+        report,
+        severity=QualitySeverity.WARNING,
+    )
+    await _persist_review(
+        db_session,
+        article,
+        version,
+        report,
+        acknowledged_finding_ids=[str(warning.id)],
+    )
+    new_warning = QualityFinding(
+        article_id=report.article_id,
+        quality_report_id=report.id,
+        claim_id=None,
+        claim_evidence_id=None,
+        location={"paragraph": 2},
+        details={},
+        category="late_warning",
+        severity=QualitySeverity.WARNING,
+        message="审核后新增警告",
+        recommended_action="拒绝",
+    )
+    db_session.add(new_warning)
+
+    with pytest.raises(DBAPIError, match="reviewed quality finding"):
+        async with db_session.begin_nested():
+            await db_session.flush()
+
+
+async def test_reviewed_finding_severity_cannot_change(db_session) -> None:
+    article, version = await _create_article_version(db_session)
+    report = await _create_report(
+        db_session,
+        article,
+        version,
+        status=QualityReportStatus.CONDITIONAL,
+    )
+    warning = await _create_finding(
+        db_session,
+        report,
+        severity=QualitySeverity.WARNING,
+    )
+    await _persist_review(
+        db_session,
+        article,
+        version,
+        report,
+        acknowledged_finding_ids=[str(warning.id)],
+    )
+
+    with pytest.raises(DBAPIError):
+        async with db_session.begin_nested():
+            await db_session.execute(
+                update(QualityFinding)
+                .where(QualityFinding.id == warning.id)
+                .values(severity=QualitySeverity.INFO)
+            )
+
+
+async def test_reviewed_finding_cannot_move_to_another_report(db_session) -> None:
+    article, version = await _create_article_version(db_session)
+    report = await _create_report(
+        db_session,
+        article,
+        version,
+        status=QualityReportStatus.CONDITIONAL,
+    )
+    warning = await _create_finding(
+        db_session,
+        report,
+        severity=QualitySeverity.WARNING,
+    )
+    await _persist_review(
+        db_session,
+        article,
+        version,
+        report,
+        acknowledged_finding_ids=[str(warning.id)],
+    )
+    other_report = await _create_report(
+        db_session,
+        article,
+        version,
+        status=QualityReportStatus.RUNNING,
+        run_no=2,
+    )
+
+    with pytest.raises(DBAPIError):
+        async with db_session.begin_nested():
+            await db_session.execute(
+                update(QualityFinding)
+                .where(QualityFinding.id == warning.id)
+                .values(quality_report_id=other_report.id)
+            )
+
+
+async def test_reviewed_finding_cannot_be_deleted(db_session) -> None:
+    article, version = await _create_article_version(db_session)
+    report = await _create_report(
+        db_session,
+        article,
+        version,
+        status=QualityReportStatus.CONDITIONAL,
+    )
+    warning = await _create_finding(
+        db_session,
+        report,
+        severity=QualitySeverity.WARNING,
+    )
+    await _persist_review(
+        db_session,
+        article,
+        version,
+        report,
+        acknowledged_finding_ids=[str(warning.id)],
+    )
+
+    with pytest.raises(DBAPIError):
+        async with db_session.begin_nested():
+            await db_session.execute(
+                delete(QualityFinding).where(QualityFinding.id == warning.id)
+            )
+
+
+async def test_passed_report_is_protected_after_review(db_session) -> None:
+    article, version = await _create_article_version(db_session)
+    report = await _create_report(
+        db_session,
+        article,
+        version,
+        status=QualityReportStatus.PASSED,
+    )
+    await _persist_review(db_session, article, version, report)
+    new_finding = QualityFinding(
+        article_id=report.article_id,
+        quality_report_id=report.id,
+        claim_id=None,
+        claim_evidence_id=None,
+        location={},
+        details={},
+        category="post_review_info",
+        severity=QualitySeverity.INFO,
+        message="审核后新增信息",
+        recommended_action="拒绝",
+    )
+    db_session.add(new_finding)
+
+    with pytest.raises(DBAPIError, match="reviewed quality finding"):
+        async with db_session.begin_nested():
+            await db_session.flush()
+
+
+async def test_other_unreviewed_report_remains_writable(db_session) -> None:
+    article, version = await _create_article_version(db_session)
+    reviewed_report = await _create_report(
+        db_session,
+        article,
+        version,
+        status=QualityReportStatus.PASSED,
+    )
+    await _persist_review(db_session, article, version, reviewed_report)
+    other_report = await _create_report(
+        db_session,
+        article,
+        version,
+        status=QualityReportStatus.RUNNING,
+        run_no=2,
+    )
+
+    other_finding = await _create_finding(
+        db_session,
+        other_report,
+        severity=QualitySeverity.WARNING,
+    )
+
+    assert other_finding.quality_report_id == other_report.id
