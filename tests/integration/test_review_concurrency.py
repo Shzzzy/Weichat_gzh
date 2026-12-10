@@ -1,13 +1,17 @@
 import asyncio
+import os
 from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
 from uuid import uuid4
 
 import pytest_asyncio
+from alembic.config import Config
 from sqlalchemy import select, text, update
+from sqlalchemy.engine import make_url
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
+from alembic import command
 from wechat_ops.domain.statuses import AuditStatus, ProductionStatus, PublicationStatus
 from wechat_ops.models.account import AccountProfile
 from wechat_ops.models.article import Article, ArticleVersion
@@ -195,14 +199,54 @@ async def _wait_until_advisory_lock_wait(
     raise TimeoutError("等待 advisory lock 超时")
 
 
-@pytest_asyncio.fixture
+def _upgrade_database(database_url: str) -> None:
+    previous_url = os.environ.get("DATABASE_URL")
+    os.environ["DATABASE_URL"] = database_url
+    try:
+        command.upgrade(Config("alembic.ini"), "head")
+    finally:
+        if previous_url is None:
+            os.environ.pop("DATABASE_URL", None)
+        else:
+            os.environ["DATABASE_URL"] = previous_url
+
+
+@pytest_asyncio.fixture(scope="module")
 async def concurrency_environment(migrated_database: str):
-    engine = create_async_engine(migrated_database, pool_size=8)
+    source_url = make_url(migrated_database)
+    database_name = f"wechat_ops_review_concurrency_{uuid4().hex[:12]}"
+    admin_url = source_url.set(database="postgres")
+    temporary_url = source_url.set(database=database_name)
+    admin_engine = create_async_engine(admin_url, isolation_level="AUTOCOMMIT")
+    async with admin_engine.connect() as connection:
+        await connection.execute(text(f'CREATE DATABASE "{database_name}"'))
+    await admin_engine.dispose()
+
+    temporary_database_url = temporary_url.render_as_string(hide_password=False)
+    await asyncio.to_thread(_upgrade_database, temporary_database_url)
+    engine = create_async_engine(temporary_database_url, pool_size=8)
     session_factory = async_sessionmaker(engine, expire_on_commit=False)
     try:
         yield session_factory
     finally:
         await engine.dispose()
+        admin_engine = create_async_engine(admin_url, isolation_level="AUTOCOMMIT")
+        async with admin_engine.connect() as connection:
+            await connection.execute(
+                text(
+                    """
+                    SELECT pg_terminate_backend(pid)
+                    FROM pg_stat_activity
+                    WHERE datname = :database_name
+                      AND pid <> pg_backend_pid()
+                    """
+                ),
+                {"database_name": database_name},
+            )
+            await connection.execute(
+                text(f'DROP DATABASE IF EXISTS "{database_name}"')
+            )
+        await admin_engine.dispose()
 
 
 async def test_finding_lock_first_forces_review_to_see_late_warning(
