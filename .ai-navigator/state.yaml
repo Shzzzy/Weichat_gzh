@@ -21,5 +21,10 @@ queue:
   - T07 Task 4 版本修订
   - T07 Task 5 发布资格
   - T07 Task 6 阶段验收
+requirements:
+  t07_task3_security:
+    - 可信审核人认证必须同时保护 QA 任务触发接口
+    - 可信审核人认证必须同时保护 QA 任务查询接口
+    - 可信审核人认证必须同时保护 QA 报告查询接口
 deferred: []
 risks: []
