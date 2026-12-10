@@ -27,7 +27,7 @@ from wechat_ops.models.quality import (
     QualityReport,
     RiskLevel,
 )
-from wechat_ops.models.review import Review
+from wechat_ops.models.review import Review, ReviewDecision
 from wechat_ops.models.source import SourceDocument
 
 HASH_A = "a" * 64
@@ -113,7 +113,42 @@ async def _create_claim(
     return claim
 
 
+async def _create_review_binding(
+    session,
+    version: ArticleVersion,
+    *,
+    decision: ReviewDecision = ReviewDecision.APPROVED,
+) -> QualityReport:
+    report = QualityReport(
+        article_id=version.article_id,
+        article_version_id=version.id,
+        run_no=1,
+        snapshot_hash=version.snapshot_hash,
+        status="passed",
+        rule_version="qa-v1",
+        summary="通过",
+        started_at=datetime.now(UTC),
+        completed_at=datetime.now(UTC),
+    )
+    session.add(report)
+    await session.flush()
+    session.add(
+        Review(
+            article_id=version.article_id,
+            article_version_id=version.id,
+            snapshot_hash=version.snapshot_hash,
+            quality_report_id=report.id,
+            decision=decision,
+            reviewer="测试审核人",
+            reason="审核通过",
+        )
+    )
+    await session.flush()
+    return report
+
+
 async def _approve_version(session, version: ArticleVersion) -> None:
+    await _create_review_binding(session, version)
     version.audit_status = AuditStatus.PENDING_REVIEW
     await session.flush()
     version.audit_status = AuditStatus.APPROVED
@@ -428,6 +463,11 @@ async def test_publication_gate_checks_simultaneous_status_updates(db_session) -
     _, version = await _create_article_with_version(db_session)
     version.audit_status = AuditStatus.PENDING_REVIEW
     await db_session.flush()
+    await _create_review_binding(
+        db_session,
+        version,
+        decision=ReviewDecision.RETURNED,
+    )
 
     with pytest.raises(DBAPIError, match="audit_status=approved"):
         async with db_session.begin_nested():
@@ -447,6 +487,7 @@ async def test_publication_gate_accepts_simultaneous_approved_and_scheduled(
     _, version = await _create_article_with_version(db_session)
     version.audit_status = AuditStatus.PENDING_REVIEW
     await db_session.flush()
+    await _create_review_binding(db_session, version)
 
     await db_session.execute(
         update(ArticleVersion)
@@ -601,12 +642,28 @@ async def test_quality_finding_evidence_must_belong_to_linked_claim(
 
 
 async def test_review_history_cannot_be_deleted(db_session) -> None:
-    _, version = await _create_article_with_version(db_session)
+    article, version = await _create_article_with_version(db_session)
+    report = QualityReport(
+        article_id=article.id,
+        article_version_id=version.id,
+        run_no=1,
+        snapshot_hash=HASH_A,
+        status="passed",
+        rule_version="qa-v1",
+        summary="通过",
+        started_at=datetime.now(UTC),
+        completed_at=datetime.now(UTC),
+    )
+    db_session.add(report)
+    await db_session.flush()
     review = Review(
+        article_id=article.id,
         article_version_id=version.id,
         snapshot_hash=HASH_A,
+        quality_report_id=report.id,
         decision="approved",
         reviewer="测试审核人",
+        reason="审核通过",
     )
     db_session.add(review)
     await db_session.flush()

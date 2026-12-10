@@ -6,3 +6,5 @@
 {"event":"verified","unit":"T07 Task 1","summary":"218 项完整测试通过，Compose Worker 实际启动并完成优雅停止/重启验证","recorded_at":"2026-12-10"}
 {"event":"review_fix","unit":"T07 Task 1","summary":"明确运行中任务排空退出策略并配置 12 分钟 Worker 停止宽限期","recorded_at":"2026-12-10"}
 {"event":"verified","unit":"T07 Task 1","summary":"219 项完整测试通过，阻塞任务在停止期间完成持久化且下一任务保持 queued","recorded_at":"2026-12-10"}
+{"event":"task_completed","unit":"T07 Task 2","summary":"Review 数据模型、复合外键、QA 报告绑定、警告确认和不可变触发器完成","recorded_at":"2026-12-10"}
+{"event":"verified","unit":"T07 Task 2","summary":"236 项完整测试通过，历史 Review 回填和迁移 downgrade/upgrade 往返成功","recorded_at":"2026-12-10"}

@@ -44,6 +44,62 @@ async def test_job_event_created_at_has_database_default(db_session) -> None:
     assert "now()" in str(created_at["default"]).lower()
 
 
+async def test_review_schema_is_bound_to_version_and_quality_report(db_session) -> None:
+    connection = await db_session.connection()
+
+    def collect_schema(sync_connection):
+        inspector = inspect(sync_connection)
+        return {
+            "columns": {
+                column["name"] for column in inspector.get_columns("reviews")
+            },
+            "foreign_keys": {
+                foreign_key["name"]
+                for foreign_key in inspector.get_foreign_keys("reviews")
+            },
+            "checks": {
+                constraint["name"]
+                for constraint in inspector.get_check_constraints("reviews")
+            },
+        }
+
+    schema = await connection.run_sync(collect_schema)
+    trigger_rows = (
+        await connection.execute(
+            text(
+                """
+                SELECT event_object_table, trigger_name
+                FROM information_schema.triggers
+                WHERE trigger_schema = current_schema()
+                  AND event_object_table IN ('reviews', 'article_versions')
+                """
+            )
+        )
+    ).all()
+    trigger_names = {(row[0], row[1]) for row in trigger_rows}
+
+    assert {
+        "article_id",
+        "quality_report_id",
+        "acknowledged_finding_ids",
+        "is_legacy_unbound",
+    }.issubset(schema["columns"])
+    assert {
+        "fk_reviews_article_version_same_article",
+        "fk_reviews_quality_report_same_article",
+    }.issubset(schema["foreign_keys"])
+    assert {
+        "ck_reviews_acknowledged_finding_ids_array",
+        "ck_reviews_quality_report_required_for_bound_review",
+        "ck_reviews_reviewer_not_blank",
+    }.issubset(schema["checks"])
+    assert ("reviews", "trg_reviews_validate_binding") in trigger_names
+    assert (
+        "article_versions",
+        "trg_article_versions_audit_review_binding",
+    ) in trigger_names
+
+
 async def test_migration_creates_key_indexes_and_constraints(db_session) -> None:
     connection = await db_session.connection()
 

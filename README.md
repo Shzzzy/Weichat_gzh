@@ -56,6 +56,9 @@
 - 停止宽限期按两次模型调用各最多 300 秒，再预留 120 秒数据库提交和进程退出时间计算，可通过 `QA_WORKER_STOP_GRACE_PERIOD` 调整。
 - development/test 可使用 Fake Provider；production 禁止 Fake Provider，必须配置 OpenAI-compatible 模型。
 - Docker Compose 新增 `qa-worker` 服务，API 与 Worker 使用相同镜像独立运行。
+- Review 已通过复合外键和触发器绑定文章、当前版本、snapshot 和对应 QualityReport。
+- CONDITIONAL 审核通过记录必须确认该 QA 报告的全部 WARNING Finding；直接 SQL 无法绕过。
+- Review 历史记录禁止更新和删除；文章 audit_status 进入 approved、returned 或 rejected 前必须存在匹配 Review。
 
 ## 本地开发
 

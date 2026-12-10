@@ -1,0 +1,17 @@
+unit: T07 Task 2
+status: completed
+tests:
+  full_suite: 236 passed
+  review_schema: 16 passed
+  migration_roundtrip: passed
+quality:
+  ruff: passed
+  mypy: passed
+  git_diff_check: passed
+migration:
+  head: 9d8c7b6a5f4e
+  historical_review_backfill: legacy_unbound
+database:
+  review_binding_trigger: enabled
+  review_immutable_trigger: enabled
+  audit_review_binding_trigger: enabled

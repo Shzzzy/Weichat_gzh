@@ -1,0 +1,13 @@
+unit: T07 Task 2
+scope:
+  - Review 绑定 Article、ArticleVersion、snapshot 和 QualityReport
+  - CONDITIONAL WARNING Finding 数据库确认
+  - Review 历史不可更新和删除
+  - audit_status 与 Review decision 数据库绑定
+  - 历史 Review 安全回填
+forbidden:
+  - 审核 API
+  - 审核人认证
+  - 审核业务 Service
+  - 版本修订服务
+  - 发布资格服务
