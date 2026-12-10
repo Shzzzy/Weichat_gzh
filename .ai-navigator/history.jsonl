@@ -2,3 +2,5 @@
 {"event":"verified","unit":"T06","summary":"199 项完整测试通过，迁移往返、Ruff、Mypy 和 Docker 健康检查通过","recorded_at":"2026-12-09"}
 {"event":"review_fix","unit":"T06","summary":"增加后端风险下限校验并为风险提升生成可追溯 QualityFinding","recorded_at":"2026-12-09"}
 {"event":"verified","unit":"T06","summary":"205 项完整测试通过，Ruff、Mypy、Docker 健康检查和实际风险提升 API 案例通过","recorded_at":"2026-12-09"}
+{"event":"task_completed","unit":"T07 Task 1","summary":"QA 运行时、触发 API、独立 Worker、Provider 失败关闭与恢复测试完成","recorded_at":"2026-12-10"}
+{"event":"verified","unit":"T07 Task 1","summary":"218 项完整测试通过，Compose Worker 实际启动并完成优雅停止/重启验证","recorded_at":"2026-12-10"}

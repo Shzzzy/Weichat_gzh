@@ -125,6 +125,10 @@ class QAJobLeaseLostError(RuntimeError):
     """QA 任务租约失效，当前 Worker 不得写报告。"""
 
 
+class QAJobConflictError(RuntimeError):
+    """QA 任务请求与当前文章版本冲突。"""
+
+
 @dataclass(frozen=True, slots=True)
 class ClaimedQAJob:
     job_id: UUID
@@ -145,6 +149,12 @@ class QAResult:
     version_id: UUID
     status: QualityReportStatus
     reused: bool = False
+
+
+@dataclass(frozen=True, slots=True)
+class QAEnqueueResult:
+    job: Job
+    created: bool
 
 
 @dataclass(frozen=True, slots=True)
@@ -304,6 +314,22 @@ class ArticleQAService:
         *,
         max_attempts: int = 3,
     ) -> Job:
+        return (
+            await self.enqueue_result(
+                article_id,
+                version_id,
+                max_attempts=max_attempts,
+            )
+        ).job
+
+    async def enqueue_result(
+        self,
+        article_id: UUID,
+        version_id: UUID,
+        *,
+        max_attempts: int = 3,
+        expected_snapshot_hash: str | None = None,
+    ) -> QAEnqueueResult:
         if max_attempts <= 0:
             raise ValueError("max_attempts 必须大于零")
         async with self._session_factory() as session:
@@ -318,6 +344,11 @@ class ArticleQAService:
                 ).scalar_one_or_none()
                 if version is None:
                     raise LookupError("文章版本不存在")
+                if (
+                    expected_snapshot_hash is not None
+                    and expected_snapshot_hash != version.snapshot_hash
+                ):
+                    raise QAJobConflictError("snapshot_hash 与文章版本不匹配")
                 idempotency_key = (
                     f"qa:{article_id}:{version_id}:{version.snapshot_hash}:{QA_RULE_VERSION}"
                 )
@@ -334,7 +365,7 @@ class ArticleQAService:
                     )
                 ).scalar_one_or_none()
                 if existing is not None:
-                    return existing
+                    return QAEnqueueResult(job=existing, created=False)
                 job = Job(
                     job_type=self._job_type,
                     status=JobStatus.QUEUED,
@@ -359,7 +390,7 @@ class ArticleQAService:
                         details={"qa_rule_version": QA_RULE_VERSION},
                     )
                 )
-                return job
+                return QAEnqueueResult(job=job, created=True)
 
     async def claim_next(self, worker_id: str) -> ClaimedQAJob | None:
         now = self._now()

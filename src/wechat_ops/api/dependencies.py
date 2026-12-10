@@ -4,6 +4,7 @@ from typing import cast
 from fastapi import HTTPException, Request, status
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from wechat_ops.qa.service import ArticleQAService
 from wechat_ops.rendering.service import ArticleRenderService
 from wechat_ops.storage.service import StoredFileService
 
@@ -13,6 +14,7 @@ class ApplicationServices:
     session_factory: async_sessionmaker[AsyncSession]
     file_service: StoredFileService
     render_service: ArticleRenderService
+    qa_service: ArticleQAService
 
 
 def get_application_services(request: Request) -> ApplicationServices:

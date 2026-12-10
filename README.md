@@ -1,6 +1,6 @@
 # AI 微信公众号自动化运营系统
 
-当前完成 T01-T06：最小 FastAPI 应用、综合健康检查、阶段 A 数据模型与迁移、文件与模型基础设施、可靠任务队列、文章版本持久化、公众号风格渲染预览，以及独立 QA 质量核查。审核通知和公众号发布尚未在本阶段实现。
+当前完成 T01-T06，并已接入 T07 的 QA 运行时：最小 FastAPI 应用、综合健康检查、阶段 A 数据模型与迁移、文件与模型基础设施、可靠任务队列、文章版本持久化、公众号风格渲染预览、独立 QA 质量核查，以及可独立部署的 QA Worker。人工审核、审核通知和公众号发布尚未在本阶段实现。
 
 ## T03 能力
 
@@ -46,6 +46,15 @@
 - QA 任务复用现有 `jobs`、任务事件、租约、自动续租和 fencing；旧 Worker 失去租约后不能写主张、证据或最终报告。
 - `GET /api/articles/{article_id}/versions/{version_id}/qa-reports` 返回指定版本的 QA 历史、问题、主张和证据关联标识。
 
+## T07 当前能力
+
+- `POST /api/articles/{article_id}/versions/{version_id}/qa-jobs` 以 HTTP 202 创建或复用指定文章版本的 QA 任务，不等待模型执行。
+- `GET /api/articles/{article_id}/versions/{version_id}/qa-jobs/{job_id}` 查询数据库中的任务状态、尝试次数、错误和报告关联。
+- QA Worker 作为独立进程轮询 PostgreSQL Jobs 队列，复用租约、续租、fencing、重试和任务事件机制。
+- Worker 进程重启不会丢失任务；重复 Worker 不能同时执行同一任务。
+- development/test 可使用 Fake Provider；production 禁止 Fake Provider，必须配置 OpenAI-compatible 模型。
+- Docker Compose 新增 `qa-worker` 服务，API 与 Worker 使用相同镜像独立运行。
+
 ## 本地开发
 
 ```powershell
@@ -55,6 +64,12 @@ uv run uvicorn wechat_ops.main:app --reload
 ```
 
 访问 `http://127.0.0.1:8000/healthz` 检查应用、PostgreSQL、Redis 和 MinIO。
+
+单独启动 QA Worker：
+
+```powershell
+uv run python -m wechat_ops.qa.worker
+```
 
 宿主机直接运行 API 时，Redis 使用宿主机地址：
 

@@ -90,3 +90,33 @@ def test_production_rejects_default_minio_credentials(monkeypatch) -> None:
 
     with pytest.raises(ValueError, match="minio_secret_key"):
         Settings(_env_file=None)
+
+
+def test_production_rejects_fake_model_provider(monkeypatch) -> None:
+    monkeypatch.setenv("ENVIRONMENT", "production")
+    monkeypatch.setenv("SESSION_SECRET", "production-session-secret-at-least-32-chars")
+    monkeypatch.setenv(
+        "DATABASE_URL",
+        "postgresql+psycopg://production:strong-secret@db.example:5432/wechat_ops",
+    )
+    monkeypatch.setenv("MINIO_ACCESS_KEY", "production-access")
+    monkeypatch.setenv("MINIO_SECRET_KEY", "production-minio-secret")
+    monkeypatch.setenv("MODEL_PROVIDER", "fake")
+
+    with pytest.raises(ValueError, match="model_provider"):
+        Settings(_env_file=None)
+
+
+def test_production_requires_model_api_key_and_text_model(monkeypatch) -> None:
+    monkeypatch.setenv("ENVIRONMENT", "production")
+    monkeypatch.setenv("SESSION_SECRET", "production-session-secret-at-least-32-chars")
+    monkeypatch.setenv(
+        "DATABASE_URL",
+        "postgresql+psycopg://production:strong-secret@db.example:5432/wechat_ops",
+    )
+    monkeypatch.setenv("MINIO_ACCESS_KEY", "production-access")
+    monkeypatch.setenv("MINIO_SECRET_KEY", "production-minio-secret")
+    monkeypatch.setenv("MODEL_PROVIDER", "openai_compatible")
+
+    with pytest.raises(ValueError, match="model_api_key.*model_text_model"):
+        Settings(_env_file=None)

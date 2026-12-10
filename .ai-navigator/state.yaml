@@ -3,22 +3,23 @@ project:
   name: AI微信公众号自动化运营系统
   goal: 每天稳定产出一篇合格待审核的宠物行为科普文章，并保留人工审核门禁
 current:
-  unit: T06
-  stage: 风险等级复核修复完成，等待 ChatGPT 复审
-  step: 后端独立风险下限校验和质量报告追溯已实现并通过完整验证
+  unit: T07 Task 1
+  stage: QA 运行时与触发 API 完成，等待 ChatGPT 单独复审
+  step: API 异步入队、独立 QA Worker、Provider 失败关闭和任务恢复已通过验证
   branch: codex/t03-storage-model-adapters
-  base_commit: 59173b38ac8bcba730d9a284f5ad49d4eb2f175b
+  base_commit: 0143746665dff7ee3f1ba074310e6540e1ba1079
 verification:
   status: passed
-  full_pytest: 205 passed
+  full_pytest: 218 passed
   ruff: passed
   mypy: passed
   docker_services: healthy
   migration_roundtrip: passed
 queue:
-  - T07 人工审核流程
-  - T08 飞书通知
-  - T09 管理端最小审核界面
-  - T10 阶段整体验收
+  - T07 Task 2 Review 数据模型与迁移
+  - T07 Task 3 人工审核服务
+  - T07 Task 4 版本修订
+  - T07 Task 5 发布资格
+  - T07 Task 6 阶段验收
 deferred: []
 risks: []

@@ -19,6 +19,7 @@ from wechat_ops.domain.versioning import (
 )
 from wechat_ops.health import DependencyStatus, HealthReport
 from wechat_ops.main import create_app
+from wechat_ops.model_providers.fake import FakeModelProvider
 from wechat_ops.models.account import AccountProfile
 from wechat_ops.models.article import (
     Article,
@@ -27,6 +28,7 @@ from wechat_ops.models.article import (
     AssetSourceType,
     AssetType,
 )
+from wechat_ops.qa.service import ArticleQAService
 from wechat_ops.rendering.service import ArticleRenderService
 from wechat_ops.storage.minio import S3ObjectStorage
 from wechat_ops.storage.repository import SqlAlchemyStoredFileRepository
@@ -79,6 +81,11 @@ async def test_preview_api_serves_real_minio_assets(
         session_factory=session_factory,
         file_service=file_service,
         render_service=ArticleRenderService(session_factory=session_factory),
+        qa_service=ArticleQAService(
+            session_factory=session_factory,
+            provider=FakeModelProvider(),
+            job_type=f"preview-live-qa-{uuid4()}",
+        ),
     )
     app = create_app(
         health_service=StubHealthService(),

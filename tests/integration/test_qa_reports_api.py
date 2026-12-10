@@ -136,6 +136,11 @@ async def qa_api_environment(migrated_database: str):
         session_factory=session_factory,
         file_service=file_service,
         render_service=ArticleRenderService(session_factory=session_factory),
+        qa_service=ArticleQAService(
+            session_factory=session_factory,
+            provider=FakeModelProvider(),
+            job_type=f"qa-reports-{uuid4()}",
+        ),
     )
     app = create_app(
         health_service=StubHealthService(),

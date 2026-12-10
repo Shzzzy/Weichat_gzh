@@ -6,10 +6,18 @@ from wechat_ops.qa.schemas import (
     EvidenceMatch,
     ExtractedClaim,
 )
-from wechat_ops.qa.service import QA_RULE_VERSION, ArticleQAService, QAResult
+from wechat_ops.qa.service import (
+    QA_RULE_VERSION,
+    ArticleQAService,
+    QAEnqueueResult,
+    QAJobConflictError,
+    QAResult,
+)
 
 __all__ = [
     "ArticleQAService",
+    "QAEnqueueResult",
+    "QAJobConflictError",
     "ClaimExtractionResult",
     "EvidenceAssessmentResult",
     "EvidenceMatch",

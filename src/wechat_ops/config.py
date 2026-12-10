@@ -45,6 +45,13 @@ class Settings(BaseSettings):
     image_jpeg_quality: int = Field(default=85, ge=1, le=95)
 
     healthcheck_timeout_seconds: float = Field(default=3.0, gt=0, le=30)
+    model_provider: Literal["fake", "openai_compatible"] = "fake"
+    model_base_url: AnyHttpUrl = AnyHttpUrl("https://api.openai.com/v1/")
+    model_api_key: SecretStr | None = None
+    model_text_model: str | None = None
+    model_timeout_seconds: float = Field(default=60.0, gt=0, le=300)
+    qa_worker_id: str | None = None
+    qa_worker_poll_seconds: float = Field(default=1.0, gt=0, le=60)
 
     @model_validator(mode="after")
     def reject_insecure_production_credentials(self) -> "Settings":
@@ -58,6 +65,12 @@ class Settings(BaseSettings):
             problems.append("生产环境必须替换开发默认的 database_url 凭据")
         if self.minio_secret_key.get_secret_value() == _DEV_MINIO_SECRET_KEY:
             problems.append("生产环境必须替换开发默认的 minio_secret_key")
+        if self.model_provider == "fake":
+            problems.append("生产环境禁止使用 fake model_provider")
+        if self.model_provider == "openai_compatible" and (
+            self.model_api_key is None or not self.model_text_model
+        ):
+            problems.append("生产环境必须配置 model_api_key 和 model_text_model")
 
         if problems:
             raise ValueError("; ".join(problems))

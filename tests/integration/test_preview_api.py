@@ -15,6 +15,7 @@ from wechat_ops.domain.statuses import AuditStatus, ProductionStatus, Publicatio
 from wechat_ops.domain.versioning import ArticleSnapshot, compute_render_hash, compute_snapshot_hash
 from wechat_ops.health import DependencyStatus, HealthReport
 from wechat_ops.main import create_app
+from wechat_ops.model_providers.fake import FakeModelProvider
 from wechat_ops.models.account import AccountProfile
 from wechat_ops.models.article import (
     Article,
@@ -24,6 +25,7 @@ from wechat_ops.models.article import (
     AssetType,
 )
 from wechat_ops.models.file import StorageState, StoredFile, StoredObject
+from wechat_ops.qa.service import ArticleQAService
 from wechat_ops.rendering.service import ArticleRenderService
 from wechat_ops.storage.repository import SqlAlchemyStoredFileRepository
 from wechat_ops.storage.service import StoredFileService
@@ -231,6 +233,11 @@ async def preview_api_environment(migrated_database: str):
         session_factory=session_factory,
         file_service=file_service,
         render_service=render_service,
+        qa_service=ArticleQAService(
+            session_factory=session_factory,
+            provider=FakeModelProvider(),
+            job_type=f"preview-qa-{uuid4()}",
+        ),
     )
     app = create_app(
         health_service=StubHealthService(),

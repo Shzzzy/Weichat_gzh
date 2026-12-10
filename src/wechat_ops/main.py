@@ -22,6 +22,8 @@ from wechat_ops.health import (
     PostgresProbe,
     RedisProbe,
 )
+from wechat_ops.model_providers.factory import ModelProviderRuntime, build_model_provider
+from wechat_ops.qa.service import ArticleQAService
 from wechat_ops.rendering.service import ArticleRenderService
 from wechat_ops.storage.minio import S3ObjectStorage
 from wechat_ops.storage.repository import SqlAlchemyStoredFileRepository
@@ -36,12 +38,14 @@ class AppResources:
     engine: AsyncEngine
     redis: Redis
     http_client: httpx.AsyncClient
+    model_provider_runtime: ModelProviderRuntime
     health_service: HealthService
     application_services: ApplicationServices
 
     async def close(self) -> None:
         await self.http_client.aclose()
         await self.redis.aclose()
+        await self.model_provider_runtime.close()
         await self.engine.dispose()
 
 
@@ -59,6 +63,7 @@ def _build_resources(settings: Settings) -> AppResources:
         decode_responses=True,
     )
     http_client = httpx.AsyncClient()
+    model_provider_runtime = build_model_provider(settings)
     object_storage = S3ObjectStorage(
         endpoint_url=str(settings.minio_endpoint),
         access_key=settings.minio_access_key.get_secret_value(),
@@ -76,6 +81,10 @@ def _build_resources(settings: Settings) -> AppResources:
         session_factory=session_factory,
         file_service=file_service,
         render_service=ArticleRenderService(session_factory=session_factory),
+        qa_service=ArticleQAService(
+            session_factory=session_factory,
+            provider=model_provider_runtime.provider,
+        ),
     )
     health_service = HealthService(
         {
@@ -94,6 +103,7 @@ def _build_resources(settings: Settings) -> AppResources:
         engine=engine,
         redis=redis,
         http_client=http_client,
+        model_provider_runtime=model_provider_runtime,
         health_service=health_service,
         application_services=application_services,
     )

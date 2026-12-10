@@ -33,6 +33,17 @@ async def test_migration_creates_expected_tables(db_session) -> None:
     assert "alembic_version" in tables
 
 
+async def test_job_event_created_at_has_database_default(db_session) -> None:
+    connection = await db_session.connection()
+    columns = await connection.run_sync(
+        lambda sync_connection: inspect(sync_connection).get_columns("job_events")
+    )
+
+    created_at = next(column for column in columns if column["name"] == "created_at")
+    assert created_at["default"] is not None
+    assert "now()" in str(created_at["default"]).lower()
+
+
 async def test_migration_creates_key_indexes_and_constraints(db_session) -> None:
     connection = await db_session.connection()
 
