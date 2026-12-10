@@ -147,6 +147,16 @@ def _finding(data: ConcurrencyData) -> QualityFinding:
     )
 
 
+def _assert_trigger_gate_error(
+    result: BaseException | None,
+    expected_message: str,
+) -> None:
+    assert isinstance(result, DBAPIError)
+    assert result.orig is not None
+    assert getattr(result.orig, "sqlstate", None) == "P0001"
+    assert expected_message in str(result.orig)
+
+
 async def _execute_in_new_transaction(
     session_factory: async_sessionmaker[AsyncSession],
     *,
@@ -293,7 +303,10 @@ async def test_finding_lock_first_forces_review_to_see_late_warning(
         await transaction_a.commit()
         result = await asyncio.wait_for(waiter_task, timeout=6)
 
-        assert isinstance(result, DBAPIError)
+        _assert_trigger_gate_error(
+            result,
+            "approved conditional review must acknowledge every WARNING Finding",
+        )
         async with session_factory() as verification:
             review_count = await verification.scalar(
                 select(Review.id).where(Review.id == review.id)
@@ -353,7 +366,10 @@ async def test_review_lock_first_blocks_late_warning_finding(
         await transaction_a.commit()
         result = await asyncio.wait_for(waiter_task, timeout=6)
 
-        assert isinstance(result, DBAPIError)
+        _assert_trigger_gate_error(
+            result,
+            "reviewed quality finding history is immutable",
+        )
         async with session_factory() as verification:
             warning_ids = (
                 await verification.execute(
@@ -421,14 +437,21 @@ async def test_report_update_lock_first_makes_review_validate_final_status(
         await transaction_a.commit()
         result = await asyncio.wait_for(waiter_task, timeout=6)
 
-        assert isinstance(result, DBAPIError)
+        _assert_trigger_gate_error(
+            result,
+            "approved review requires passed or conditional quality report",
+        )
         async with session_factory() as verification:
             status = await verification.scalar(
                 select(QualityReport.status).where(
                     QualityReport.id == data.report_id
                 )
             )
+            stored_review_id = await verification.scalar(
+                select(Review.id).where(Review.id == review.id)
+            )
         assert status is QualityReportStatus.BLOCKED
+        assert stored_review_id is None
     finally:
         if transaction_a.is_active:
             await transaction_a.rollback()
@@ -486,7 +509,10 @@ async def test_review_lock_first_blocks_report_status_update(
         await transaction_a.commit()
         result = await asyncio.wait_for(waiter_task, timeout=6)
 
-        assert isinstance(result, DBAPIError)
+        _assert_trigger_gate_error(
+            result,
+            "reviewed quality report is immutable",
+        )
         async with session_factory() as verification:
             status = await verification.scalar(
                 select(QualityReport.status).where(
