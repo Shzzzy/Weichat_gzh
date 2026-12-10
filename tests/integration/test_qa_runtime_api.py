@@ -319,6 +319,66 @@ async def test_duplicate_workers_do_not_execute_same_job_twice(
     assert report_count == 1
 
 
+async def test_running_worker_drains_current_job_and_skips_next_after_stop(
+    runtime_environment,
+) -> None:
+    client, session_factory, qa_service = runtime_environment
+    article_id, version_id, snapshot_hash = await _create_version(session_factory)
+    first_response = await client.post(
+        f"/api/articles/{article_id}/versions/{version_id}/qa-jobs",
+        json={"snapshot_hash": snapshot_hash, "max_attempts": 2},
+    )
+    first_job_id = first_response.json()["job_id"]
+    started = asyncio.Event()
+    release = asyncio.Event()
+    blocking_service = ArticleQAService(
+        session_factory=session_factory,
+        provider=BlockingStructuredProvider(
+            _qa_provider(),
+            started=started,
+            release=release,
+        ),
+        job_type=qa_service.job_type,
+    )
+    worker = QAWorker(
+        blocking_service,
+        worker_id="draining-worker",
+        poll_interval_seconds=0.01,
+    )
+    stop_event = asyncio.Event()
+    worker_task = asyncio.create_task(worker.run_forever(stop_event))
+    await asyncio.wait_for(started.wait(), timeout=2)
+
+    stop_event.set()
+    article_two, version_two, snapshot_two = await _create_version(session_factory)
+    second_response = await client.post(
+        f"/api/articles/{article_two}/versions/{version_two}/qa-jobs",
+        json={"snapshot_hash": snapshot_two, "max_attempts": 2},
+    )
+    second_job_id = second_response.json()["job_id"]
+    release.set()
+    await asyncio.wait_for(worker_task, timeout=2)
+
+    first_job = await client.get(
+        f"/api/articles/{article_id}/versions/{version_id}/qa-jobs/{first_job_id}"
+    )
+    second_job = await client.get(
+        f"/api/articles/{article_two}/versions/{version_two}/qa-jobs/{second_job_id}"
+    )
+    reports = await client.get(
+        f"/api/articles/{article_id}/versions/{version_id}/qa-reports"
+    )
+
+    assert first_job.status_code == 200
+    assert first_job.json()["status"] == "succeeded"
+    assert first_job.json()["report_id"] is not None
+    assert reports.status_code == 200
+    assert reports.json()[0]["status"] == "passed"
+    assert second_job.status_code == 200
+    assert second_job.json()["status"] == "queued"
+    assert second_job.json()["attempt_count"] == 0
+
+
 async def test_queued_qa_job_survives_worker_restart(
     migrated_database: str,
 ) -> None:

@@ -52,6 +52,8 @@
 - `GET /api/articles/{article_id}/versions/{version_id}/qa-jobs/{job_id}` 查询数据库中的任务状态、尝试次数、错误和报告关联。
 - QA Worker 作为独立进程轮询 PostgreSQL Jobs 队列，复用租约、续租、fencing、重试和任务事件机制。
 - Worker 进程重启不会丢失任务；重复 Worker 不能同时执行同一任务。
+- 收到 SIGINT/SIGTERM 后停止领取新任务，排空当前任务并完成结果持久化后退出；Compose 默认给予 12 分钟停止宽限期。
+- 停止宽限期按两次模型调用各最多 300 秒，再预留 120 秒数据库提交和进程退出时间计算，可通过 `QA_WORKER_STOP_GRACE_PERIOD` 调整。
 - development/test 可使用 Fake Provider；production 禁止 Fake Provider，必须配置 OpenAI-compatible 模型。
 - Docker Compose 新增 `qa-worker` 服务，API 与 Worker 使用相同镜像独立运行。
 

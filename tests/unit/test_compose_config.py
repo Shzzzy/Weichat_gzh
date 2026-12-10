@@ -28,3 +28,4 @@ def test_compose_has_dedicated_qa_worker_service() -> None:
     assert worker["environment"]["DATABASE_URL"].endswith(
         "@postgres:5432/${POSTGRES_DB:-wechat_ops}"
     )
+    assert worker["stop_grace_period"] == "${QA_WORKER_STOP_GRACE_PERIOD:-12m}"

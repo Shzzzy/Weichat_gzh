@@ -116,6 +116,8 @@ services:
       args:
         PIP_INDEX_URL: ${PIP_INDEX_URL:-https://pypi.tuna.tsinghua.edu.cn/simple}
     restart: unless-stopped
+    # 两次模型调用最长 2×300 秒，再预留结果持久化和容器退出时间，默认 12 分钟。
+    stop_grace_period: ${QA_WORKER_STOP_GRACE_PERIOD:-12m}
     command: ["python", "-m", "wechat_ops.qa.worker"]
     environment:
       <<: *api-environment

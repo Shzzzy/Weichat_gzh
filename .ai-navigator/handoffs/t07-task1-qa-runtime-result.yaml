@@ -1,9 +1,10 @@
 unit: T07 Task 1
 status: completed
 tests:
-  full_suite: 218 passed
+  full_suite: 219 passed
   qa_runtime: passed
   worker_lifecycle: passed
+  worker_drain_on_stop: passed
 quality:
   ruff: passed
   mypy: passed
@@ -14,3 +15,6 @@ runtime:
   redis: healthy
   minio: healthy
   qa_worker: running
+shutdown:
+  strategy: drain_current_job
+  compose_stop_grace_period: 12m

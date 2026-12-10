@@ -4,13 +4,13 @@ project:
   goal: 每天稳定产出一篇合格待审核的宠物行为科普文章，并保留人工审核门禁
 current:
   unit: T07 Task 1
-  stage: QA 运行时与触发 API 完成，等待 ChatGPT 单独复审
-  step: API 异步入队、独立 QA Worker、Provider 失败关闭和任务恢复已通过验证
+  stage: Worker 优雅关闭修复完成，等待 ChatGPT 复审
+  step: 运行中任务排空退出、停止领取新任务和 Compose 停止宽限期已通过验证
   branch: codex/t03-storage-model-adapters
   base_commit: 0143746665dff7ee3f1ba074310e6540e1ba1079
 verification:
   status: passed
-  full_pytest: 218 passed
+  full_pytest: 219 passed
   ruff: passed
   mypy: passed
   docker_services: healthy

@@ -4,3 +4,5 @@
 {"event":"verified","unit":"T06","summary":"205 项完整测试通过，Ruff、Mypy、Docker 健康检查和实际风险提升 API 案例通过","recorded_at":"2026-12-09"}
 {"event":"task_completed","unit":"T07 Task 1","summary":"QA 运行时、触发 API、独立 Worker、Provider 失败关闭与恢复测试完成","recorded_at":"2026-12-10"}
 {"event":"verified","unit":"T07 Task 1","summary":"218 项完整测试通过，Compose Worker 实际启动并完成优雅停止/重启验证","recorded_at":"2026-12-10"}
+{"event":"review_fix","unit":"T07 Task 1","summary":"明确运行中任务排空退出策略并配置 12 分钟 Worker 停止宽限期","recorded_at":"2026-12-10"}
+{"event":"verified","unit":"T07 Task 1","summary":"219 项完整测试通过，阻塞任务在停止期间完成持久化且下一任务保持 queued","recorded_at":"2026-12-10"}
