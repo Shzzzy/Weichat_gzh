@@ -1,8 +1,9 @@
 unit: T07 Task 2
 status: completed
 tests:
-  full_suite: 246 passed
+  full_suite: 250 passed
   review_schema: 26 passed
+  review_concurrency: 4 passed
   migration_roundtrip: passed
 quality:
   ruff: passed
@@ -18,3 +19,4 @@ database:
   reviewed_quality_report_immutable_trigger: enabled
   reviewed_quality_finding_immutable_trigger: enabled
   review_binding_advisory_lock: enabled
+  advisory_lock_wait_verified: true

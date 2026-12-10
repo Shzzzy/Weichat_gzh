@@ -4,13 +4,13 @@ project:
   goal: 每天稳定产出一篇合格待审核的宠物行为科普文章，并保留人工审核门禁
 current:
   unit: T07 Task 2
-  stage: 已审核 QA 证据冻结修复完成，等待 ChatGPT 复审
-  step: Review 引用的报告与 Finding 已增加数据库不可变保护并通过并发顺序设计验证
+  stage: 双连接并发完整性验证完成，等待 ChatGPT 复审
+  step: advisory lock 在两种锁顺序和报告状态并发更新下均已通过真实 PostgreSQL 验证
   branch: codex/t03-storage-model-adapters
   base_commit: 322c69788d3d9f993616a03e437fc9d4fce1f4a6
 verification:
   status: passed
-  full_pytest: 246 passed
+  full_pytest: 250 passed
   ruff: passed
   mypy: passed
   docker_services: healthy
