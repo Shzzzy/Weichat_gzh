@@ -8,6 +8,7 @@ from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 from tests.support.storage import MemoryObjectStorage
 from wechat_ops.api.dependencies import ApplicationServices
+from wechat_ops.config import Settings
 from wechat_ops.domain.statuses import AuditStatus, ProductionStatus, PublicationStatus
 from wechat_ops.domain.versioning import (
     ArticleSnapshot,
@@ -22,8 +23,11 @@ from wechat_ops.models.article import Article, ArticleVersion, ArticleVersionSou
 from wechat_ops.models.source import SourceDocument, SourceTier
 from wechat_ops.qa.service import ArticleQAService
 from wechat_ops.rendering.service import ArticleRenderService
+from wechat_ops.review.service import ReviewService
 from wechat_ops.storage.repository import SqlAlchemyStoredFileRepository
 from wechat_ops.storage.service import StoredFileService
+
+REVIEWER_TOKEN = "qa-reports-reviewer-token-at-least-32-characters"
 
 
 class MutableClock:
@@ -141,8 +145,15 @@ async def qa_api_environment(migrated_database: str):
             provider=FakeModelProvider(),
             job_type=f"qa-reports-{uuid4()}",
         ),
+        review_service=ReviewService(session_factory=session_factory),
     )
     app = create_app(
+        settings=Settings(
+            _env_file=None,
+            environment="test",
+            reviewer_api_token=REVIEWER_TOKEN,
+            reviewer_identity="QA 报告测试审核人",
+        ),
         health_service=StubHealthService(),
         application_services=services,
     )
@@ -152,6 +163,7 @@ async def qa_api_environment(migrated_database: str):
         async with httpx.AsyncClient(
             transport=transport,
             base_url="http://test",
+            headers={"Authorization": f"Bearer {REVIEWER_TOKEN}"},
         ) as client:
             yield client, session_factory, clock
     finally:

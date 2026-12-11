@@ -1,0 +1,12 @@
+unit: T07 Task 3
+scope:
+  - 单审核人 Bearer Token 认证
+  - QA 任务和报告 API 统一保护
+  - Review Service 与 Review API
+  - Review/audit_status 单事务提交
+  - 并发重复审核幂等
+forbidden:
+  - 版本修订
+  - 发布资格服务
+  - 飞书通知
+  - 审核界面

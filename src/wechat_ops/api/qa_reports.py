@@ -6,6 +6,7 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select
 
+from wechat_ops.api.auth import require_reviewer
 from wechat_ops.api.dependencies import (
     ApplicationServices,
     get_application_services,
@@ -20,7 +21,11 @@ from wechat_ops.models.quality import (
 )
 from wechat_ops.qa.service import QAJobConflictError
 
-qa_report_router = APIRouter(prefix="/api/articles", tags=["qa-reports"])
+qa_report_router = APIRouter(
+    prefix="/api/articles",
+    tags=["qa-reports"],
+    dependencies=[Depends(require_reviewer)],
+)
 ServicesDependency = Annotated[ApplicationServices, Depends(get_application_services)]
 
 

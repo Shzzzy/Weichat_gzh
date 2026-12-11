@@ -1,0 +1,22 @@
+unit: T07 Task 3
+status: completed
+authentication:
+  scheme: bearer
+  identity_source: server_settings
+  qa_routes_protected: true
+  review_routes_protected: true
+  health_exempt: true
+review:
+  decisions:
+    - approved
+    - returned
+    - rejected
+  transaction_atomic: true
+  concurrent_duplicate_idempotent: true
+tests:
+  review_api: 22 passed
+  full_suite: 274 passed
+quality:
+  ruff: passed
+  mypy: passed
+  git_diff_check: passed

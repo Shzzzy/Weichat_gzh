@@ -60,6 +60,9 @@
 - CONDITIONAL 审核通过记录必须确认该 QA 报告的全部 WARNING Finding；直接 SQL 无法绕过。
 - Review 历史记录禁止更新和删除；文章 audit_status 进入 approved、returned 或 rejected 前必须存在匹配 Review。
 - Review 创建后，绑定的 QualityReport 最终状态、版本、snapshot 及全部 Findings 被冻结；未被 Review 引用的报告仍可由 QA 流程正常写入。
+- QA 任务创建、任务查询、QA 报告和 Review API 统一使用 `Authorization: Bearer` 单审核人认证；Health 和 Worker 内部执行不要求 HTTP Token。
+- Review Service 在单个数据库事务中完成 Review 记录、版本 audit_status 和审计事件写入，重复相同请求幂等返回已有记录。
+- `POST /api/articles/{article_id}/versions/{version_id}/reviews` 支持 approved、returned、rejected；`GET` 同一路径返回版本审核状态与历史。
 
 ## 本地开发
 
@@ -75,6 +78,20 @@ uv run uvicorn wechat_ops.main:app --reload
 
 ```powershell
 uv run python -m wechat_ops.qa.worker
+```
+
+QA 和审核 API 使用单审核人 Token：
+
+```dotenv
+REVIEWER_API_TOKEN=请替换为至少32字符的随机Token
+REVIEWER_IDENTITY=审核人显示名
+```
+
+调用示例：
+
+```powershell
+$headers = @{ Authorization = "Bearer $env:REVIEWER_API_TOKEN" }
+Invoke-RestMethod -Headers $headers http://127.0.0.1:8000/api/articles/.../qa-reports
 ```
 
 宿主机直接运行 API 时，Redis 使用宿主机地址：

@@ -9,6 +9,8 @@ _DEV_SESSION_SECRET = "dev-only-change-me-session-secret-at-least-32-chars"
 _DEV_DATABASE_URL = "postgresql+psycopg://wechat_ops:wechat_ops_dev@127.0.0.1:5432/wechat_ops"
 _DEV_DATABASE_PASSWORD = "wechat_ops_dev"
 _DEV_MINIO_SECRET_KEY = "wechat_ops_minio_dev"
+_DEV_REVIEWER_API_TOKEN = "dev-only-reviewer-api-token-at-least-32-chars"
+_DEV_REVIEWER_IDENTITY = "本地审核员"
 
 
 class Settings(BaseSettings):
@@ -52,6 +54,11 @@ class Settings(BaseSettings):
     model_timeout_seconds: float = Field(default=60.0, gt=0, le=300)
     qa_worker_id: str | None = None
     qa_worker_poll_seconds: float = Field(default=1.0, gt=0, le=60)
+    reviewer_api_token: SecretStr = Field(
+        default=SecretStr(_DEV_REVIEWER_API_TOKEN),
+        min_length=32,
+    )
+    reviewer_identity: str = Field(default=_DEV_REVIEWER_IDENTITY, min_length=1)
 
     @model_validator(mode="after")
     def reject_insecure_production_credentials(self) -> "Settings":
@@ -71,6 +78,13 @@ class Settings(BaseSettings):
             self.model_api_key is None or not self.model_text_model
         ):
             problems.append("生产环境必须配置 model_api_key 和 model_text_model")
+        if (
+            self.reviewer_api_token.get_secret_value() == _DEV_REVIEWER_API_TOKEN
+            or self.reviewer_identity == _DEV_REVIEWER_IDENTITY
+        ):
+            problems.append(
+                "生产环境必须配置独立的 reviewer_api_token 和 reviewer_identity"
+            )
 
         if problems:
             raise ValueError("; ".join(problems))

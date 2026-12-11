@@ -120,3 +120,47 @@ def test_production_requires_model_api_key_and_text_model(monkeypatch) -> None:
 
     with pytest.raises(ValueError, match="model_api_key.*model_text_model"):
         Settings(_env_file=None)
+
+
+def test_production_rejects_default_reviewer_credentials(monkeypatch) -> None:
+    monkeypatch.setenv("ENVIRONMENT", "production")
+    monkeypatch.setenv("SESSION_SECRET", "production-session-secret-at-least-32-chars")
+    monkeypatch.setenv(
+        "DATABASE_URL",
+        "postgresql+psycopg://production:strong-secret@db.example:5432/wechat_ops",
+    )
+    monkeypatch.setenv("MINIO_ACCESS_KEY", "production-access")
+    monkeypatch.setenv("MINIO_SECRET_KEY", "production-minio-secret")
+    monkeypatch.setenv("MODEL_PROVIDER", "openai_compatible")
+    monkeypatch.setenv("MODEL_API_KEY", "production-model-key")
+    monkeypatch.setenv("MODEL_TEXT_MODEL", "production-text-model")
+
+    with pytest.raises(ValueError, match="reviewer_api_token.*reviewer_identity"):
+        Settings(_env_file=None)
+
+
+def test_production_accepts_explicit_reviewer_credentials(monkeypatch) -> None:
+    monkeypatch.setenv("ENVIRONMENT", "production")
+    monkeypatch.setenv("SESSION_SECRET", "production-session-secret-at-least-32-chars")
+    monkeypatch.setenv(
+        "DATABASE_URL",
+        "postgresql+psycopg://production:strong-secret@db.example:5432/wechat_ops",
+    )
+    monkeypatch.setenv("MINIO_ACCESS_KEY", "production-access")
+    monkeypatch.setenv("MINIO_SECRET_KEY", "production-minio-secret")
+    monkeypatch.setenv("MODEL_PROVIDER", "openai_compatible")
+    monkeypatch.setenv("MODEL_API_KEY", "production-model-key")
+    monkeypatch.setenv("MODEL_TEXT_MODEL", "production-text-model")
+    monkeypatch.setenv(
+        "REVIEWER_API_TOKEN",
+        "production-reviewer-api-token-at-least-32-chars",
+    )
+    monkeypatch.setenv("REVIEWER_IDENTITY", "正式审核人")
+
+    settings = Settings(_env_file=None)
+
+    assert settings.reviewer_identity == "正式审核人"
+    assert (
+        settings.reviewer_api_token.get_secret_value()
+        == "production-reviewer-api-token-at-least-32-chars"
+    )

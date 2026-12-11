@@ -13,6 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine, async_sessionmaker, create_async
 from wechat_ops.api.dependencies import ApplicationServices
 from wechat_ops.api.previews import api_router, page_router
 from wechat_ops.api.qa_reports import qa_report_router
+from wechat_ops.api.reviews import review_router
 from wechat_ops.config import Settings, get_settings
 from wechat_ops.health import (
     ApplicationProbe,
@@ -25,6 +26,7 @@ from wechat_ops.health import (
 from wechat_ops.model_providers.factory import ModelProviderRuntime, build_model_provider
 from wechat_ops.qa.service import ArticleQAService
 from wechat_ops.rendering.service import ArticleRenderService
+from wechat_ops.review.service import ReviewService
 from wechat_ops.storage.minio import S3ObjectStorage
 from wechat_ops.storage.repository import SqlAlchemyStoredFileRepository
 from wechat_ops.storage.service import StoredFileService
@@ -85,6 +87,7 @@ def _build_resources(settings: Settings) -> AppResources:
             session_factory=session_factory,
             provider=model_provider_runtime.provider,
         ),
+        review_service=ReviewService(session_factory=session_factory),
     )
     health_service = HealthService(
         {
@@ -145,6 +148,7 @@ def create_app(
     app.state.application_services = active_application_services
     app.include_router(api_router)
     app.include_router(qa_report_router)
+    app.include_router(review_router)
     app.include_router(page_router)
 
     @app.get("/healthz")

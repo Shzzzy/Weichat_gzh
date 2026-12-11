@@ -25,6 +25,8 @@ x-api-environment: &api-environment
   MODEL_TIMEOUT_SECONDS: ${MODEL_TIMEOUT_SECONDS:-60}
   QA_WORKER_ID: ${QA_WORKER_ID:-}
   QA_WORKER_POLL_SECONDS: ${QA_WORKER_POLL_SECONDS:-1}
+  REVIEWER_API_TOKEN: ${REVIEWER_API_TOKEN:-dev-only-reviewer-api-token-at-least-32-chars}
+  REVIEWER_IDENTITY: ${REVIEWER_IDENTITY:-本地审核员}
 
 services:
   postgres:

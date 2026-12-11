@@ -10,6 +10,8 @@ def test_compose_passes_configurable_internal_redis_url_to_api() -> None:
     api_environment = compose["services"]["api"]["environment"]
 
     assert api_environment["REDIS_URL"] == "${REDIS_URL_INTERNAL:-redis://redis:6379/0}"
+    assert api_environment["REVIEWER_API_TOKEN"].startswith("${REVIEWER_API_TOKEN:-")
+    assert api_environment["REVIEWER_IDENTITY"].startswith("${REVIEWER_IDENTITY:-")
 
 
 def test_env_example_separates_host_and_container_redis_urls() -> None:
