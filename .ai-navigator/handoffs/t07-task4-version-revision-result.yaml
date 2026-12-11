@@ -1,0 +1,31 @@
+unit: T07 Task 4
+status: completed
+revision:
+  endpoint: POST /api/articles/{article_id}/versions/{version_id}/revisions
+  authentication: bearer
+  expected_snapshot_required: true
+  article_lock: true
+  current_version_lock: true
+  assets_copied: true
+  sources_copied_with_ordinal: true
+  snapshot_recomputed: true
+  current_version_atomic: true
+  new_version_initial_state:
+    production_status: generated
+    audit_status: not_submitted
+    publication_status: not_entered
+tests:
+  version_revision_api: 10 passed
+  full_suite: 284 passed
+quality:
+  ruff: passed
+  mypy: passed
+  git_diff_check: passed
+  alembic_check: passed
+runtime:
+  api: healthy
+  postgres: healthy
+  redis: healthy
+  minio: healthy
+  revision_api_real_request: passed
+  preview_after_revision: passed

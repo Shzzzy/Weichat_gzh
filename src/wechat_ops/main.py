@@ -14,6 +14,7 @@ from wechat_ops.api.dependencies import ApplicationServices
 from wechat_ops.api.previews import api_router, page_router
 from wechat_ops.api.qa_reports import qa_report_router
 from wechat_ops.api.reviews import review_router
+from wechat_ops.api.revisions import revision_router
 from wechat_ops.config import Settings, get_settings
 from wechat_ops.health import (
     ApplicationProbe,
@@ -30,6 +31,7 @@ from wechat_ops.review.service import ReviewService
 from wechat_ops.storage.minio import S3ObjectStorage
 from wechat_ops.storage.repository import SqlAlchemyStoredFileRepository
 from wechat_ops.storage.service import StoredFileService
+from wechat_ops.versions.service import RevisionService
 
 if sys.platform == "win32":
     asyncio.set_event_loop_policy(asyncio.WindowsSelectorEventLoopPolicy())
@@ -88,6 +90,7 @@ def _build_resources(settings: Settings) -> AppResources:
             provider=model_provider_runtime.provider,
         ),
         review_service=ReviewService(session_factory=session_factory),
+        revision_service=RevisionService(session_factory=session_factory),
     )
     health_service = HealthService(
         {
@@ -149,6 +152,7 @@ def create_app(
     app.include_router(api_router)
     app.include_router(qa_report_router)
     app.include_router(review_router)
+    app.include_router(revision_router)
     app.include_router(page_router)
 
     @app.get("/healthz")

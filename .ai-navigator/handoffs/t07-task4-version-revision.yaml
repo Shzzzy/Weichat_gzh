@@ -1,0 +1,12 @@
+unit: T07 Task 4
+scope:
+  - 不可变文章版本修订 Service
+  - 修订 API 与 Bearer Token 认证
+  - 图片和来源关联完整复制
+  - snapshot_hash 与服务端状态初始化
+  - current_version_id 原子切换
+forbidden:
+  - T07 Task 5 发布资格服务
+  - 飞书通知
+  - 审核界面
+  - 公众号自动发布

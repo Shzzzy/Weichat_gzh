@@ -1,6 +1,6 @@
 # AI 微信公众号自动化运营系统
 
-当前完成 T01-T06，并已接入 T07 的 QA 运行时：最小 FastAPI 应用、综合健康检查、阶段 A 数据模型与迁移、文件与模型基础设施、可靠任务队列、文章版本持久化、公众号风格渲染预览、独立 QA 质量核查，以及可独立部署的 QA Worker。人工审核、审核通知和公众号发布尚未在本阶段实现。
+当前完成 T01-T06，并已完成 T07 Task 1-Task 3 的验收与 Task 4 的版本修订实现：最小 FastAPI 应用、综合健康检查、阶段 A 数据模型与迁移、文件与模型基础设施、可靠任务队列、文章版本持久化、公众号风格渲染预览、独立 QA 质量核查、可独立部署的 QA Worker、人工审核和不可变文章修订。Task 4 尚待 ChatGPT 复审，审核通知和公众号发布仍未在本阶段实现。
 
 ## T03 能力
 
@@ -63,6 +63,10 @@
 - QA 任务创建、任务查询、QA 报告和 Review API 统一使用 `Authorization: Bearer` 单审核人认证；Health 和 Worker 内部执行不要求 HTTP Token。
 - Review Service 在单个数据库事务中完成 Review 记录、版本 audit_status 和审计事件写入，重复相同请求幂等返回已有记录。
 - `POST /api/articles/{article_id}/versions/{version_id}/reviews` 支持 approved、returned、rejected；`GET` 同一路径返回版本审核状态与历史。
+- `POST /api/articles/{article_id}/versions/{version_id}/revisions` 使用同一 Bearer Token 认证，要求客户端提交当前版本的 `expected_snapshot_hash`。
+- 修订服务锁定 Article 和当前版本，在单个事务内创建 append-only 新版本、复制图片与来源关联、重新计算 snapshot_hash，并原子更新 `Article.current_version_id`。
+- 新版本固定从 `generated`、`not_submitted`、`not_entered` 开始，不继承旧版本 QA、审核或发布状态；旧版本及其 QA、Review、Finding 历史保持不变。
+- 新版本先保存空 HTML 和修订渲染占位，首次预览时由 T05 渲染服务按现有一次性持久化规则生成实际 HTML。
 
 ## 本地开发
 

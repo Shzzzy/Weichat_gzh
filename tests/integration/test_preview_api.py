@@ -30,6 +30,7 @@ from wechat_ops.rendering.service import ArticleRenderService
 from wechat_ops.review.service import ReviewService
 from wechat_ops.storage.repository import SqlAlchemyStoredFileRepository
 from wechat_ops.storage.service import StoredFileService
+from wechat_ops.versions.service import RevisionService
 
 
 class StubHealthService:
@@ -240,6 +241,7 @@ async def preview_api_environment(migrated_database: str):
             job_type=f"preview-qa-{uuid4()}",
         ),
         review_service=ReviewService(session_factory=session_factory),
+        revision_service=RevisionService(session_factory=session_factory),
     )
     app = create_app(
         health_service=StubHealthService(),

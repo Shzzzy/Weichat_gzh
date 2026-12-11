@@ -34,6 +34,7 @@ from wechat_ops.review.service import ReviewService
 from wechat_ops.storage.minio import S3ObjectStorage
 from wechat_ops.storage.repository import SqlAlchemyStoredFileRepository
 from wechat_ops.storage.service import StoredFileService
+from wechat_ops.versions.service import RevisionService
 
 pytestmark = pytest.mark.skipif(
     os.getenv("RUN_LIVE_TESTS") != "1",
@@ -88,6 +89,7 @@ async def test_preview_api_serves_real_minio_assets(
             job_type=f"preview-live-qa-{uuid4()}",
         ),
         review_service=ReviewService(session_factory=session_factory),
+        revision_service=RevisionService(session_factory=session_factory),
     )
     app = create_app(
         health_service=StubHealthService(),

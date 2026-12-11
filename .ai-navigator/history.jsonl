@@ -15,3 +15,5 @@
 {"event":"assertion_hardened","unit":"T07 Task 2","summary":"并发测试校验 SQLSTATE P0001、预期触发器错误文本和 Review 最终不存在","recorded_at":"2026-12-10"}
 {"event":"task_completed","unit":"T07 Task 3","summary":"单审核人 Bearer 认证、Review Service 和 API 已接入","recorded_at":"2026-12-11"}
 {"event":"verified","unit":"T07 Task 3","summary":"274 项完整测试通过，QA/Review API 认证、事务回滚和并发幂等已验证","recorded_at":"2026-12-11"}
+{"event":"task_completed","unit":"T07 Task 4","summary":"不可变文章版本修订 Service/API、图片与来源关联复制及当前版本原子切换完成","recorded_at":"2026-12-11"}
+{"event":"verified","unit":"T07 Task 4","summary":"284 项完整测试通过，真实 Compose API 完成修订、预览和未认证 401 验证","recorded_at":"2026-12-11"}

@@ -39,6 +39,7 @@ from wechat_ops.review.schemas import ReviewDecisionRequest
 from wechat_ops.review.service import ReviewService, ReviewValidationError
 from wechat_ops.storage.repository import SqlAlchemyStoredFileRepository
 from wechat_ops.storage.service import StoredFileService
+from wechat_ops.versions.service import RevisionService
 
 TEST_TOKEN = "test-reviewer-api-token-at-least-32-characters"
 TEST_IDENTITY = "测试审核人"
@@ -221,6 +222,7 @@ async def review_api_environment(migrated_database: str):
             job_type=f"review-api-qa-{uuid4()}",
         ),
         review_service=review_service,
+        revision_service=RevisionService(session_factory=session_factory),
     )
     settings = Settings(
         _env_file=None,

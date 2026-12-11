@@ -8,6 +8,7 @@ from wechat_ops.qa.service import ArticleQAService
 from wechat_ops.rendering.service import ArticleRenderService
 from wechat_ops.review.service import ReviewService
 from wechat_ops.storage.service import StoredFileService
+from wechat_ops.versions.service import RevisionService
 
 
 @dataclass(frozen=True, slots=True)
@@ -17,6 +18,7 @@ class ApplicationServices:
     render_service: ArticleRenderService
     qa_service: ArticleQAService
     review_service: ReviewService
+    revision_service: RevisionService
 
 
 def get_application_services(request: Request) -> ApplicationServices:
