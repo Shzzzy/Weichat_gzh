@@ -1,0 +1,41 @@
+unit: T07 Task 5
+status: completed
+service:
+  endpoint: GET /api/articles/{article_id}/versions/{version_id}/publication-eligibility
+  authentication: bearer
+  read_only: true
+  blockers:
+    - version_not_current
+    - production_not_generated
+    - qa_report_missing
+    - qa_report_not_latest
+    - qa_snapshot_mismatch
+    - qa_not_passed
+    - review_missing
+    - review_not_approved
+    - review_qa_mismatch
+    - conditional_warnings_not_acknowledged
+migration:
+  revision: d7c1e4a9b2f3
+  publication_gate_trigger: trg_article_versions_zz_publication_eligibility
+  quality_report_lock_trigger: trg_quality_reports_lock_publication_scope
+  advisory_lock_scope: article_version
+  downgrade_supported: true
+tests:
+  publication_service: 10 passed
+  publication_api: 3 passed
+  publication_database_gate: 12 passed
+  full_suite: 309 passed
+quality:
+  ruff: passed
+  mypy: passed
+  git_diff_check: passed
+  alembic_roundtrip: passed
+  alembic_check: passed
+runtime:
+  api: healthy
+  postgres: healthy
+  redis: healthy
+  minio: healthy
+  eligibility_api_real_request: passed
+  direct_sql_gate_bypass: rejected

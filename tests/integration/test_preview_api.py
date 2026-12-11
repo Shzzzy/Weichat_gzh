@@ -25,6 +25,7 @@ from wechat_ops.models.article import (
     AssetType,
 )
 from wechat_ops.models.file import StorageState, StoredFile, StoredObject
+from wechat_ops.publication.service import PublicationEligibilityService
 from wechat_ops.qa.service import ArticleQAService
 from wechat_ops.rendering.service import ArticleRenderService
 from wechat_ops.review.service import ReviewService
@@ -242,6 +243,9 @@ async def preview_api_environment(migrated_database: str):
         ),
         review_service=ReviewService(session_factory=session_factory),
         revision_service=RevisionService(session_factory=session_factory),
+        publication_eligibility_service=PublicationEligibilityService(
+            session_factory=session_factory
+        ),
     )
     app = create_app(
         health_service=StubHealthService(),

@@ -21,6 +21,7 @@ from wechat_ops.model_providers.fake import FakeBehavior, FakeModelProvider
 from wechat_ops.models.account import AccountProfile
 from wechat_ops.models.article import Article, ArticleVersion, ArticleVersionSource
 from wechat_ops.models.source import SourceDocument, SourceTier
+from wechat_ops.publication.service import PublicationEligibilityService
 from wechat_ops.qa.service import ArticleQAService
 from wechat_ops.rendering.service import ArticleRenderService
 from wechat_ops.review.service import ReviewService
@@ -148,6 +149,9 @@ async def qa_api_environment(migrated_database: str):
         ),
         review_service=ReviewService(session_factory=session_factory),
         revision_service=RevisionService(session_factory=session_factory),
+        publication_eligibility_service=PublicationEligibilityService(
+            session_factory=session_factory
+        ),
     )
     app = create_app(
         settings=Settings(

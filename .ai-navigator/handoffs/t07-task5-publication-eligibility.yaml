@@ -1,0 +1,14 @@
+unit: T07 Task 5
+scope:
+  - 发布资格只读 Service
+  - 认证资格查询 API
+  - 最新 QA 报告和 Review 绑定校验
+  - CONDITIONAL WARNING 完整确认
+  - 数据库发布状态触发器
+  - QA 报告创建与发布转换并发串行化
+forbidden:
+  - 公众号自动发布
+  - 定时发布任务
+  - 飞书通知
+  - 审核 UI
+  - T07 Task 6

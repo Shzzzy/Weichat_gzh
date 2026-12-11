@@ -3,20 +3,19 @@ project:
   name: AI微信公众号自动化运营系统
   goal: 每天稳定产出一篇合格待审核的宠物行为科普文章，并保留人工审核门禁
 current:
-  unit: T07 Task 4
-  stage: 文章版本修订 Service/API 完成，等待 ChatGPT 复审
-  step: 当前版本原子创建修订副本，完整复制图片与来源关联并重置 QA/审核状态
+  unit: T07 Task 5
+  stage: 发布资格 Service/API 与数据库门禁完成，等待 ChatGPT 复审
+  step: 最新 QA、Review 和 CONDITIONAL 警告确认由只读服务和数据库触发器共同校验
   branch: codex/t03-storage-model-adapters
-  base_commit: 0e3da7969d6390d29590efad61ffd828e585206b
+  base_commit: ca0a1f1ffff8ba529e2cf7ecdbe43e2e3738c540
 verification:
   status: passed
-  full_pytest: 284 passed
+  full_pytest: 309 passed
   ruff: passed
   mypy: passed
   docker_services: healthy
   migration_roundtrip: passed
 queue:
-  - T07 Task 5 发布资格
   - T07 Task 6 阶段验收
 requirements:
   t07_task3_security:
@@ -32,5 +31,14 @@ requirements:
       - 图片与来源关联随新版本完整复制
       - 新版本重置 QA、审核和发布状态
       - 并发修订只允许一个请求基于同一当前版本成功
+  t07_task5_publication_eligibility:
+    implemented: true
+    coverage:
+      - 指定版本必须是当前版本且 production_status=generated
+      - 只使用最新 run_no 的 QA 报告并校验 snapshot_hash
+      - Review 必须匹配最新 QA 报告和当前 snapshot
+      - CONDITIONAL 必须确认全部 WARNING Finding
+      - 发布状态数据库触发器不可绕过
+      - QA 报告创建与发布转换通过版本级 advisory lock 串行化
 deferred: []
 risks: []

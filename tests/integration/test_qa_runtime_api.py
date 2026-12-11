@@ -25,6 +25,7 @@ from wechat_ops.models.article import Article, ArticleVersion, ArticleVersionSou
 from wechat_ops.models.job import JobStatus
 from wechat_ops.models.quality import QualityReport
 from wechat_ops.models.source import SourceDocument, SourceTier
+from wechat_ops.publication.service import PublicationEligibilityService
 from wechat_ops.qa.service import ArticleQAService
 from wechat_ops.qa.worker import QAWorker
 from wechat_ops.rendering.service import ArticleRenderService
@@ -204,6 +205,9 @@ async def runtime_environment(migrated_database: str):
         qa_service=qa_service,
         review_service=ReviewService(session_factory=session_factory),
         revision_service=RevisionService(session_factory=session_factory),
+        publication_eligibility_service=PublicationEligibilityService(
+            session_factory=session_factory
+        ),
     )
     app = create_app(
         settings=Settings(

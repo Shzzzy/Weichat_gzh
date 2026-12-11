@@ -42,6 +42,7 @@ from wechat_ops.models.quality import (
 )
 from wechat_ops.models.review import Review, ReviewDecision
 from wechat_ops.models.source import SourceDocument, SourceTier
+from wechat_ops.publication.service import PublicationEligibilityService
 from wechat_ops.qa.service import ArticleQAService
 from wechat_ops.rendering.service import ArticleRenderService
 from wechat_ops.review.service import ReviewService
@@ -260,6 +261,9 @@ async def revision_api_environment(migrated_database: str):
         ),
         review_service=ReviewService(session_factory=session_factory),
         revision_service=revision_service,
+        publication_eligibility_service=PublicationEligibilityService(
+            session_factory=session_factory
+        ),
     )
     settings = Settings(
         _env_file=None,

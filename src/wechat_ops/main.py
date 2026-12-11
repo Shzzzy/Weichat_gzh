@@ -12,6 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine, async_sessionmaker, create_async
 
 from wechat_ops.api.dependencies import ApplicationServices
 from wechat_ops.api.previews import api_router, page_router
+from wechat_ops.api.publication_eligibility import publication_eligibility_router
 from wechat_ops.api.qa_reports import qa_report_router
 from wechat_ops.api.reviews import review_router
 from wechat_ops.api.revisions import revision_router
@@ -25,6 +26,7 @@ from wechat_ops.health import (
     RedisProbe,
 )
 from wechat_ops.model_providers.factory import ModelProviderRuntime, build_model_provider
+from wechat_ops.publication.service import PublicationEligibilityService
 from wechat_ops.qa.service import ArticleQAService
 from wechat_ops.rendering.service import ArticleRenderService
 from wechat_ops.review.service import ReviewService
@@ -91,6 +93,9 @@ def _build_resources(settings: Settings) -> AppResources:
         ),
         review_service=ReviewService(session_factory=session_factory),
         revision_service=RevisionService(session_factory=session_factory),
+        publication_eligibility_service=PublicationEligibilityService(
+            session_factory=session_factory
+        ),
     )
     health_service = HealthService(
         {
@@ -153,6 +158,7 @@ def create_app(
     app.include_router(qa_report_router)
     app.include_router(review_router)
     app.include_router(revision_router)
+    app.include_router(publication_eligibility_router)
     app.include_router(page_router)
 
     @app.get("/healthz")
