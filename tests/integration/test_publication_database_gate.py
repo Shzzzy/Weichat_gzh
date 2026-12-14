@@ -805,3 +805,216 @@ async def test_concurrent_revision_forces_old_version_publication_to_fail(
             await monitor.close()
     finally:
         await engine.dispose()
+
+
+async def test_publication_lock_first_makes_qa_insert_wait_then_recheck(
+    migrated_database: str,
+) -> None:
+    engine = create_async_engine(migrated_database, pool_size=8)
+    session_factory = async_sessionmaker(engine, expire_on_commit=False)
+    try:
+        data = await _create_publication_data(session_factory)
+        publication_session = session_factory()
+        publication_transaction = await publication_session.begin()
+        monitor = session_factory()
+        backend_pid_ready = asyncio.Event()
+        backend_pids: list[int] = []
+        qa_task: asyncio.Task[BaseException | None] | None = None
+        try:
+            await publication_session.execute(
+                update(ArticleVersion)
+                .where(ArticleVersion.id == data.version_id)
+                .values(publication_status=PublicationStatus.SCHEDULED)
+            )
+
+            async def insert_failed_qa(session: AsyncSession) -> None:
+                session.add(
+                    QualityReport(
+                        article_id=data.article_id,
+                        article_version_id=data.version_id,
+                        run_no=2,
+                        snapshot_hash=data.snapshot_hash,
+                        status=QualityReportStatus.FAILED,
+                        rule_version="qa-v1",
+                        summary="发布先锁后到达的失败报告",
+                        started_at=datetime.now(UTC),
+                        completed_at=datetime.now(UTC),
+                        model_metadata={},
+                    )
+                )
+                await session.flush()
+
+            qa_task = asyncio.create_task(
+                _execute_in_new_transaction(
+                    session_factory,
+                    backend_pid_ready=backend_pid_ready,
+                    backend_pids=backend_pids,
+                    operation=insert_failed_qa,
+                )
+            )
+            await asyncio.wait_for(backend_pid_ready.wait(), timeout=2)
+            await asyncio.wait_for(
+                _wait_until_lock_wait(
+                    monitor,
+                    backend_pid=backend_pids[0],
+                    waiter_task=qa_task,
+                    lock_types=("advisory",),
+                ),
+                timeout=6,
+            )
+
+            await publication_transaction.commit()
+            qa_result = await asyncio.wait_for(qa_task, timeout=6)
+            assert qa_result is None
+
+            async with session_factory() as verification:
+                scheduled_status = await verification.scalar(
+                    select(ArticleVersion.publication_status).where(
+                        ArticleVersion.id == data.version_id
+                    )
+                )
+                latest_run_no = await verification.scalar(
+                    select(QualityReport.run_no)
+                    .where(QualityReport.article_version_id == data.version_id)
+                    .order_by(QualityReport.run_no.desc())
+                    .limit(1)
+                )
+            assert scheduled_status is PublicationStatus.SCHEDULED
+            assert latest_run_no == 2
+
+            with pytest.raises(
+                DBAPIError,
+                match="latest QA report is not passed or conditional",
+            ):
+                async with session_factory() as session:
+                    async with session.begin():
+                        version = await session.get(ArticleVersion, data.version_id)
+                        assert version is not None
+                        version.publication_status = PublicationStatus.PUBLISHING
+            async with session_factory() as verification:
+                final_status = await verification.scalar(
+                    select(ArticleVersion.publication_status).where(
+                        ArticleVersion.id == data.version_id
+                    )
+                )
+            assert final_status is PublicationStatus.SCHEDULED
+        finally:
+            if publication_transaction.is_active:
+                await publication_transaction.rollback()
+            if qa_task is not None and not qa_task.done():
+                qa_task.cancel()
+                await asyncio.gather(qa_task, return_exceptions=True)
+            await publication_session.close()
+            await monitor.close()
+    finally:
+        await engine.dispose()
+
+
+async def test_publication_lock_first_makes_revision_wait_then_blocks_old_version(
+    migrated_database: str,
+) -> None:
+    engine = create_async_engine(migrated_database, pool_size=8)
+    session_factory = async_sessionmaker(engine, expire_on_commit=False)
+    try:
+        data = await _create_publication_data(session_factory)
+        publication_session = session_factory()
+        publication_transaction = await publication_session.begin()
+        monitor = session_factory()
+        backend_pid_ready = asyncio.Event()
+        backend_pids: list[int] = []
+        revision_task: asyncio.Task[BaseException | None] | None = None
+        try:
+            await publication_session.execute(
+                update(ArticleVersion)
+                .where(ArticleVersion.id == data.version_id)
+                .values(publication_status=PublicationStatus.SCHEDULED)
+            )
+
+            async def revise_after_publication_lock(session: AsyncSession) -> None:
+                article = await session.scalar(
+                    select(Article)
+                    .where(Article.id == data.article_id)
+                    .with_for_update()
+                )
+                assert article is not None
+                old_version = await session.scalar(
+                    select(ArticleVersion)
+                    .where(ArticleVersion.id == data.version_id)
+                    .with_for_update()
+                )
+                assert old_version is not None
+                new_version = ArticleVersion(
+                    article_id=data.article_id,
+                    version_no=2,
+                    parent_version_id=old_version.id,
+                    title="发布先锁后的修订",
+                    summary="",
+                    markdown_body="发布先锁后的修订正文",
+                    rendered_html="",
+                    disclosure="",
+                    snapshot_hash="f" * 64,
+                    render_hash="e" * 64,
+                    renderer_version="test",
+                    production_status=ProductionStatus.GENERATED,
+                    audit_status=AuditStatus.NOT_SUBMITTED,
+                    publication_status=PublicationStatus.NOT_ENTERED,
+                    created_by="publication-gate-concurrency",
+                )
+                session.add(new_version)
+                await session.flush()
+                article.current_version_id = new_version.id
+                await session.flush()
+
+            revision_task = asyncio.create_task(
+                _execute_in_new_transaction(
+                    session_factory,
+                    backend_pid_ready=backend_pid_ready,
+                    backend_pids=backend_pids,
+                    operation=revise_after_publication_lock,
+                )
+            )
+            await asyncio.wait_for(backend_pid_ready.wait(), timeout=2)
+            await asyncio.wait_for(
+                _wait_until_lock_wait(
+                    monitor,
+                    backend_pid=backend_pids[0],
+                    waiter_task=revision_task,
+                    lock_types=("transactionid", "tuple"),
+                ),
+                timeout=6,
+            )
+
+            await publication_transaction.commit()
+            revision_result = await asyncio.wait_for(revision_task, timeout=6)
+            assert revision_result is None
+
+            async with session_factory() as verification:
+                article = await verification.get(Article, data.article_id)
+                old_status = await verification.scalar(
+                    select(ArticleVersion.publication_status).where(
+                        ArticleVersion.id == data.version_id
+                    )
+                )
+            assert article is not None
+            assert article.current_version_id != data.version_id
+            assert old_status is PublicationStatus.SCHEDULED
+
+            with pytest.raises(
+                DBAPIError,
+                match="version is not article current version",
+            ):
+                async with session_factory() as session:
+                    async with session.begin():
+                        version = await session.get(ArticleVersion, data.version_id)
+                        assert version is not None
+                        version.publication_status = PublicationStatus.PUBLISHING
+        finally:
+            if publication_transaction.is_active:
+                await publication_transaction.rollback()
+            if revision_task is not None and not revision_task.done():
+                revision_task.cancel()
+                await asyncio.gather(revision_task, return_exceptions=True)
+            await publication_session.close()
+            await monitor.close()
+    finally:
+        await engine.dispose()

@@ -1,0 +1,12 @@
+unit: T07 Task 6
+scope:
+  - T07 Task 1-5 阶段整体验收
+  - QA Worker 异步任务与可靠退出
+  - Review、Revision 和 Publication Eligibility 跨模块链路
+  - 正反向数据库并发锁顺序
+  - 迁移、认证、事务和真实服务健康检查
+forbidden:
+  - T08 飞书通知
+  - 审核 UI
+  - 公众号自动发布
+  - 定时发布

@@ -1,6 +1,6 @@
 # AI 微信公众号自动化运营系统
 
-当前完成 T01-T06，并已完成 T07 Task 1-Task 3 的验收与 Task 4-Task 5 的实现：最小 FastAPI 应用、综合健康检查、阶段 A 数据模型与迁移、文件与模型基础设施、可靠任务队列、文章版本持久化、公众号风格渲染预览、独立 QA 质量核查、可独立部署的 QA Worker、人工审核、不可变文章修订和发布资格数据库门禁。Task 5 尚待 ChatGPT 复审，审核通知和公众号发布仍未在本阶段实现。
+当前完成 T01-T06，并已完成 T07 Task 1-Task 6：最小 FastAPI 应用、综合健康检查、阶段 A 数据模型与迁移、文件与模型基础设施、可靠任务队列、文章版本持久化、公众号风格渲染预览、独立 QA 质量核查、可独立部署的 QA Worker、人工审核、不可变文章修订和发布资格数据库门禁。T07 Task 6 阶段整体验收尚待 ChatGPT 最终复审，审核通知和公众号发布仍未在本阶段实现。
 
 ## T03 能力
 
@@ -72,6 +72,7 @@
 - Review 必须绑定当前版本、当前 snapshot 和最新 QA 报告；CONDITIONAL 报告必须完整确认该报告的全部 WARNING Finding。
 - 数据库触发器在进入 `scheduled`、`publishing`、`manual_handoff_pending` 或 `manual_confirmation_pending` 时重新执行完整资格校验。
 - QA 报告创建和发布状态转换共享版本级 PostgreSQL advisory transaction lock，避免发布检查使用过期报告状态。
+- T07 Task 6 增加跨模块 A-F 验收测试，覆盖 QA Worker、审核、修订、发布资格、认证、事务与正反向并发锁顺序。
 
 ## 本地开发
 

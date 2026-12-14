@@ -19,3 +19,5 @@
 {"event":"verified","unit":"T07 Task 4","summary":"284 项完整测试通过，真实 Compose API 完成修订、预览和未认证 401 验证","recorded_at":"2026-12-11"}
 {"event":"task_completed","unit":"T07 Task 5","summary":"发布资格只读 Service/API、最新 QA 与 Review 绑定规则和不可绕过数据库门禁完成","recorded_at":"2026-12-11"}
 {"event":"verified","unit":"T07 Task 5","summary":"309 项完整测试通过，真实 API 与原始 SQL 门禁及 QA/Review/修订三类并发竞争已验证","recorded_at":"2026-12-11"}
+{"event":"task_completed","unit":"T07 Task 6","summary":"A-F 跨模块端到端验收、正反向并发锁和真实 Worker 进程关闭恢复验证完成","recorded_at":"2026-12-14"}
+{"event":"verified","unit":"T07 Task 6","summary":"316 项完整测试通过，T07 三项新增迁移 downgrade/upgrade 和 alembic check 通过","recorded_at":"2026-12-14"}

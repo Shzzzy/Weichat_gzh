@@ -3,20 +3,19 @@ project:
   name: AI微信公众号自动化运营系统
   goal: 每天稳定产出一篇合格待审核的宠物行为科普文章，并保留人工审核门禁
 current:
-  unit: T07 Task 5
-  stage: 发布资格 Service/API 与数据库门禁完成，等待 ChatGPT 复审
-  step: 最新 QA、Review 和 CONDITIONAL 警告确认由只读服务和数据库触发器共同校验
+  unit: T07 Task 6
+  stage: T07 阶段整体验收完成，等待 ChatGPT 最终复审
+  step: A-F 端到端链路、真实 Worker 进程、正反向并发锁和迁移往返已通过
   branch: codex/t03-storage-model-adapters
-  base_commit: ca0a1f1ffff8ba529e2cf7ecdbe43e2e3738c540
+  base_commit: 1c607a08f3368c968d3521204078a2ef21f037d4
 verification:
   status: passed
-  full_pytest: 309 passed
+  full_pytest: 316 passed
   ruff: passed
   mypy: passed
   docker_services: healthy
   migration_roundtrip: passed
-queue:
-  - T07 Task 6 阶段验收
+queue: []
 requirements:
   t07_task3_security:
     implemented: true
@@ -40,5 +39,14 @@ requirements:
       - CONDITIONAL 必须确认全部 WARNING Finding
       - 发布状态数据库触发器不可绕过
       - QA 报告创建与发布转换通过版本级 advisory lock 串行化
+  t07_task6_acceptance:
+    implemented: true
+    coverage:
+      - QA 异步任务、Worker、报告和审核端到端链路
+      - CONDITIONAL 完整警告确认
+      - 最新 QA 失效旧审核
+      - 版本修订与重新 QA/审核
+      - QA/发布与修订/发布正反向并发锁顺序
+      - 真实 Worker 进程 SIGTERM 优雅退出
 deferred: []
 risks: []

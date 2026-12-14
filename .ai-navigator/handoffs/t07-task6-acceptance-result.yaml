@@ -1,0 +1,33 @@
+unit: T07 Task 6
+status: completed
+acceptance:
+  scenarios:
+    - a_qa_review_publication
+    - b_conditional_warning_acknowledgement
+    - c_latest_qa_invalidation
+    - d_revision_requalification
+    - e_authentication_and_conflict_paths
+    - f_bidirectional_concurrency
+  real_worker_process:
+    queued_persisted_before_start: true
+    completed_attempts: 1
+    report_status: passed
+    sigterm_exit_code: 0
+    compose_worker_restarted: true
+tests:
+  t07_end_to_end: 5 passed
+  publication_database_gate: 14 passed
+  full_suite: 316 passed
+quality:
+  ruff: passed
+  mypy: passed
+  git_diff_check: passed
+  migration_roundtrip: passed
+  alembic_check: passed
+runtime:
+  api: healthy
+  postgres: healthy
+  redis: healthy
+  minio: healthy
+  authentication_401_matrix: passed
+  direct_sql_gate_bypass: rejected
