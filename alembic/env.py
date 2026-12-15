@@ -17,6 +17,7 @@ from wechat_ops.models import (  # noqa: F401
     Job,
     JobEvent,
     NotificationDelivery,
+    NotificationEvent,
     QualityFinding,
     QualityReport,
     Review,

@@ -21,3 +21,5 @@
 {"event":"verified","unit":"T07 Task 5","summary":"309 项完整测试通过，真实 API 与原始 SQL 门禁及 QA/Review/修订三类并发竞争已验证","recorded_at":"2026-12-11"}
 {"event":"task_completed","unit":"T07 Task 6","summary":"A-F 跨模块端到端验收、正反向并发锁和真实 Worker 进程关闭恢复验证完成","recorded_at":"2026-12-14"}
 {"event":"verified","unit":"T07 Task 6","summary":"316 项完整测试通过，T07 三项新增迁移 downgrade/upgrade 和 alembic check 通过","recorded_at":"2026-12-14"}
+{"event":"task_completed","unit":"T08 Task 2","summary":"通知事件 Outbox、legacy 兼容 delivery、Jobs 投递绑定和数据库约束完成","recorded_at":"2026-12-15"}
+{"event":"verified","unit":"T08 Task 2","summary":"339 项完整测试通过，legacy 非零数据迁移往返和 downgrade 防数据丢失验证通过","recorded_at":"2026-12-15"}

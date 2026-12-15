@@ -3,19 +3,22 @@ project:
   name: AI微信公众号自动化运营系统
   goal: 每天稳定产出一篇合格待审核的宠物行为科普文章，并保留人工审核门禁
 current:
-  unit: T07 Task 6
-  stage: T07 阶段整体验收完成，等待 ChatGPT 最终复审
-  step: A-F 端到端链路、真实 Worker 进程、正反向并发锁和迁移往返已通过
+  unit: T08 Task 2
+  stage: 通知事件与投递数据模型、迁移和数据库约束完成，等待 ChatGPT 复审
+  step: 不可变 notification_events、legacy 兼容的 notification_deliveries 和 Jobs 投递绑定已通过 PostgreSQL 验证
   branch: codex/t03-storage-model-adapters
-  base_commit: 1c607a08f3368c968d3521204078a2ef21f037d4
+  base_commit: 4f576d48fd7220586495e629c3c862448cad8621
 verification:
   status: passed
-  full_pytest: 316 passed
+  full_pytest: 339 passed
   ruff: passed
   mypy: passed
   docker_services: healthy
   migration_roundtrip: passed
-queue: []
+queue:
+  - T08 Task 3 事务性事件生产者
+  - T08 Task 4 飞书适配器与通知 Worker
+  - T08 Task 5 端到端故障与安全验收
 requirements:
   t07_task3_security:
     implemented: true
@@ -48,5 +51,14 @@ requirements:
       - 版本修订与重新 QA/审核
       - QA/发布与修订/发布正反向并发锁顺序
       - 真实 Worker 进程 SIGTERM 优雅退出
+  t08_task2_notification_schema:
+    implemented: true
+    coverage:
+      - 不可变业务事件 Outbox 与版本 snapshot 绑定
+      - 事件幂等键唯一约束
+      - 通知 delivery 与 Jobs 一对一绑定
+      - legacy_unbound 历史记录兼容
+      - 投递结果可更新但身份字段不可变
+      - downgrade 存在新格式数据时失败关闭
 deferred: []
 risks: []

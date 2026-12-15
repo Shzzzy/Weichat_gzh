@@ -1,0 +1,22 @@
+unit: T08 Task 2
+status: completed
+schema:
+  notification_events: immutable_outbox
+  notification_deliveries: event_target_binding
+  jobs_as_execution_state_source: true
+  legacy_unbound_preserved: true
+  downgrade_with_new_data: fail_closed
+migration:
+  revision: f4a8c2d1e6b7
+  previous_head: d7c1e4a9b2f3
+  roundtrip: passed
+  legacy_nonzero_upgrade_downgrade_upgrade: passed
+tests:
+  notification_schema: 21 passed
+  notification_migration: 2 passed
+  full_suite: 339 passed
+quality:
+  ruff: passed
+  mypy: passed
+  alembic_check: passed
+  git_diff_check: passed

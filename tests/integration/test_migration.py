@@ -13,6 +13,7 @@ EXPECTED_TABLES = {
     "job_events",
     "jobs",
     "notification_deliveries",
+    "notification_events",
     "quality_findings",
     "quality_reports",
     "reviews",

@@ -1,0 +1,13 @@
+unit: T08 Task 2
+scope:
+  - 不可变 notification_events Outbox
+  - notification_deliveries 与 Jobs 一对一绑定
+  - legacy_unbound 历史记录兼容
+  - PostgreSQL 约束和不可变触发器
+  - Alembic upgrade/downgrade
+forbidden:
+  - NotificationOutboxService
+  - QA/Review/Generation 事务修改
+  - FeishuWebhookAdapter
+  - notification-worker
+  - 通知 API 或 UI

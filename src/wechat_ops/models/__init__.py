@@ -15,7 +15,11 @@ from wechat_ops.models.file import (
     StoredObject,
 )
 from wechat_ops.models.job import Job, JobEvent
-from wechat_ops.models.notification import NotificationDelivery
+from wechat_ops.models.notification import (
+    NotificationDelivery,
+    NotificationEvent,
+    NotificationEventType,
+)
 from wechat_ops.models.quality import (
     Claim,
     ClaimEvidence,
@@ -40,6 +44,8 @@ __all__ = [
     "Job",
     "JobEvent",
     "NotificationDelivery",
+    "NotificationEvent",
+    "NotificationEventType",
     "QualityFinding",
     "QualityReport",
     "Review",
